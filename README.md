@@ -1,0 +1,66 @@
+# llmnet
+
+> Working name. Status: design phase, no code yet.
+
+An open-source peer-to-peer network for open-weight LLMs. It uses BitTorrent-style swarming and post-quantum encryption, and Tor-based anonymity is optional. Instead of a blockchain, a signed transparency log records who published each model. An MCP server lets coding agents search for, verify and, with a person's approval, install models.
+
+## Why
+
+Nearly all open-weight models are downloaded from a single hub. That makes the hub a single point of failure, a single place where models can be censored or taken down, and a single record of who downloaded what. Moving the bytes is a solved problem. The unsolved part is letting an agent install multi-gigabyte files from strangers *safely*. That's this project's focus.
+
+## Goals
+
+- **Distributed hosting.** No single operator can take down or alter a model.
+- **Verifiable integrity.** Every byte is checked against a content hash. Every model is tied to a signed publisher and its upstream source.
+- **Modern encryption.** Every peer connection is authenticated and encrypted, with hybrid post-quantum key exchange.
+- **Optional anonymity.** Download, and optionally seed, without revealing your IP address.
+- **Agent-native.** An MCP interface for search, inspection, fit checks, installs and verification. A human confirms every install.
+
+### Non-goals
+
+Distributed inference or training, a token or incentive layer, hosting closed or license-violating weights, and judging model quality.
+
+## Design at a glance
+
+| Layer | Choice |
+| --- | --- |
+| Transport | QUIC (iroh), BLAKE3 verified streaming, and a BitTorrent v2 (BEP 52) bridge |
+| Content | Content-defined chunks deduplicated across fine-tunes and quantizations. Only safetensors and GGUF files |
+| Crypto | TLS 1.3 with X25519 + ML-KEM-768. Publisher signatures use Ed25519 + ML-DSA-65 |
+| Anonymity | Three modes: standard, private download, and full onion (seeders also hidden). Tor runs through Arti |
+| Registry | Append-only transparency log with witnesses (RFC 9162 style). No blockchain |
+| Trust | Signed trust lists and block lists that each user subscribes to |
+| Agents | Local-only MCP server that returns typed data and never raw model cards. Installs need a human's approval |
+| Safety | Downloads go to quarantine, are hash- and signature-checked, run through sandboxed format parsers, and then become read-only |
+
+```
+Coding agent ──► MCP server ──► Local daemon ──► Peers / DHT / web seeds
+                                  │  resolver + policy ──► transparency logs, trust lists
+                                  │  transport (QUIC, optional Tor)
+                                  │  install pipeline (quarantine, verify, sandbox)
+                                  └► chunk store ──► llama.cpp / vLLM / Ollama
+                     human approval ◄┘
+```
+
+## MCP tools (planned)
+
+`search_models` · `inspect_model` · `check_fit` · `install_model` · `install_status` · `verify_model` · `list_installed` · `get_model_path` · `remove_model`
+
+## Roadmap
+
+1. **Phase 0, Spike.** Compare iroh and libtorrent throughput, measure deduplication on real model families, and draft manifest v0. *Gate: pick the transport.*
+2. **Phase 1, Swarm.** Daemon and CLI, signed manifests, verified chunk swarm, web seeds and the BitTorrent bridge. *Gate: dedupe and speed targets met.*
+3. **Phase 2, Trust.** Transparency log, trust lists, MCP server and install pipeline. *Gate: external security review.*
+4. **Phase 3, Anonymity.** Arti transport, private download mode, opt-in onion seeding. *Then: 1.0.*
+
+## Security caveat
+
+Hashes and signatures prove *who* published a model and that the bytes weren't changed. They do **not** prove that the weights are free of backdoors. Rely on publisher trust, provenance back to a source you trust, and outside evaluations.
+
+## Stack (planned)
+
+Rust: tokio, iroh, rustls, arti-client, blake3, RustCrypto ML-KEM and ML-DSA, and `rmcp` for the MCP server.
+
+## License
+
+Planned: Apache-2.0.
