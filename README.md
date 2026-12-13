@@ -61,10 +61,16 @@ go build ./cmd/llmnet && ./llmnet modelid path/to/model
 
 ## Roadmap
 
-1. **Phase 0, Spike.** Interoperate with OpenFace swarms, verify OMS signatures in Go, and build the skeleton of the core and MCP server. *Gate: a signed model installs from an OpenFace swarm.*
-2. **Phase 1, Agent MVP.** MCP server, install pipeline, BitTorrent v2 and web seeds, a static default trust list, and the mirror-attested tier. *Gate: external security review.*
-3. **Phase 2, Trust.** llmnet log and witnesses, trust and block lists, Rekor checks, and publisher tools. *Gate: two independent log operators.*
-4. **Phase 3, Native.** The Rust sidecar (iroh), chunk dedupe, Tor modes and an external audit. *Then 1.0.*
+| Phase | Scope | Gate | What takes longest |
+| --- | --- | --- | --- |
+| **0 · Spike** (in progress) | Interoperate with OpenFace swarms, verify OMS signatures in Go, and build the skeleton of the core and MCP server | A signed model installs from an OpenFace swarm | Getting sigstore-go to verify real OMS bundles, and joining an OpenFace swarm |
+| **1 · Agent MVP** | MCP server, install pipeline, BitTorrent v2 and web seeds, a static default trust list, and the mirror-attested tier | External security review | Sandboxing and approval prompts across platforms, testing against real multi-GB swarms, and waiting for the external reviewer |
+| **2 · Trust** | llmnet log and witnesses, trust and block lists, Rekor checks, and publisher tools | Two independent log operators | Running logs, witnesses and gossip, and finding a second log operator |
+| **3 · Native** | The Rust sidecar (iroh), chunk dedupe, Tor modes and an external audit | 1.0 release | Integrating iroh and Arti, the sidecar contract, and testing over Tor |
+
+Coding agents speed up the parts that are mostly writing code: the MCP tools, CLI, signature checks, parsers, tests and fuzzing. They don't shorten the waiting: downloading real models over real swarms, cross-platform sandbox quirks, external security reviews, and coordinating with OpenFace and log operators.
+
+**Help wanted.** llmnet is looking for contributors, especially people with experience in Go, BitTorrent, Sigstore and supply-chain security, sandboxing, or Rust networking (iroh, Arti). It also needs **external security reviewers** for the install pipeline, the parser sandbox and the MCP server before the MVP is announced, and independent operators for logs and witnesses in Phase 2. To get involved, open an issue or a discussion.
 
 ## Related projects
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,6 +73,14 @@ func TestMagnetFromLocalSeeder(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// No partial files may be left behind.
+	filepath.WalkDir(res.Dir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && strings.HasSuffix(p, ".part") {
+			t.Errorf("partial file left in quarantine: %s", p)
+		}
+		return nil
+	})
+
 	want, _ := modelid.HashDir(model, nil)
 	got, err := modelid.HashDir(res.Dir, nil)
 	if err != nil {
@@ -80,6 +89,6 @@ func TestMagnetFromLocalSeeder(t *testing.T) {
 	wantID, _ := modelid.ID(want)
 	gotID, _ := modelid.ID(got)
 	if wantID != gotID {
-		t.Fatalf("model ID mismatch after download: %s != %s", gotID, wantID)
+		t.Fatalf("model ID mismatch after download: %s != %s\nwant %+v\ngot  %+v", gotID, wantID, want, got)
 	}
 }

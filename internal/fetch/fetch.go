@@ -99,9 +99,42 @@ func Magnet(ctx context.Context, uri string, opts Options) (*Result, error) {
 			return nil, ctx.Err()
 		}
 	}
+	// The file storage writes "<name>.part" and renames each file once it
+	// is complete, after the byte count already reads complete. Wait for
+	// the final names, or the caller would hash a directory of .part files.
+	if err := waitForFinalFiles(ctx, opts.Quarantine, t, poll); err != nil {
+		return nil, err
+	}
 	dir, err := filepath.Abs(filepath.Join(opts.Quarantine, t.Name()))
 	if err != nil {
 		return nil, err
 	}
 	return &Result{Name: t.Name(), Dir: dir, Size: total}, nil
+}
+
+func waitForFinalFiles(ctx context.Context, root string, t *torrent.Torrent, poll time.Duration) error {
+	tick := time.NewTicker(poll)
+	defer tick.Stop()
+	for {
+		pending := 0
+		for _, f := range t.Files() {
+			p := filepath.Join(root, filepath.FromSlash(f.Path()))
+			st, err := os.Stat(p)
+			if err != nil || st.Size() != f.Length() {
+				pending++
+				continue
+			}
+			if _, err := os.Stat(p + ".part"); err == nil {
+				pending++
+			}
+		}
+		if pending == 0 {
+			return nil
+		}
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for %d file(s) to be finalized: %w", pending, ctx.Err())
+		}
+	}
 }

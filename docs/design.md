@@ -505,6 +505,15 @@ Each gate is a go or no-go review.
 - **Gate B:** an outside security review of the install pipeline, the parser sandbox and the MCP server, done before the MVP is announced.
 - **Gate C:** at least two independent operators are running logs and witnesses.
 
+| Phase | Scope | Gate | What takes longest |
+| --- | --- | --- | --- |
+| **0 · Spike** (in progress) | Interoperate with OpenFace swarms, verify OMS signatures in Go, and build the skeleton of the core and MCP server | A signed model installs from an OpenFace swarm | Getting sigstore-go to verify real OMS bundles, and joining an OpenFace swarm |
+| **1 · Agent MVP** | MCP server, install pipeline, BitTorrent v2 and web seeds, a static default trust list, and the mirror-attested tier | External security review | Sandboxing and approval prompts across platforms, testing against real multi-GB swarms, and waiting for the external reviewer |
+| **2 · Trust** | llmnet log and witnesses, trust and block lists, Rekor checks, and publisher tools | Two independent log operators | Running logs, witnesses and gossip, and finding a second log operator |
+| **3 · Native** | The Rust sidecar (iroh), chunk dedupe, Tor modes and an external audit | 1.0 release | Integrating iroh and Arti, the sidecar contract, and testing over Tor |
+
+Coding agents speed up the parts that are mostly writing code: the MCP tools, CLI, signature checks, parsers, tests and fuzzing. They don't shorten the waiting: downloading real models over real swarms, cross-platform sandbox quirks, external security reviews, and coordinating with OpenFace and log operators.
+
 **Stack.**
 
 - **Go core:** [anacrolix/torrent](https://github.com/anacrolix/torrent), [sigstore-go](https://github.com/sigstore/sigstore-go), [in-toto-golang](https://github.com/in-toto/in-toto-golang), the official [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk), and Go's `crypto/tls`, which uses X25519MLKEM768 by default.
