@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"os"
@@ -27,7 +28,7 @@ func makeBundle(t *testing.T, sign func([]byte) []byte, files []modelid.File) []
 	}
 	st := Statement{
 		Type:          StatementType,
-		Subject:       []Subject{{Name: "model", Digest: map[string]string{"sha256": strings.Repeat("0", 64)}}},
+		Subject:       []Subject{{Name: "model", Digest: map[string]string{"sha256": subjectDigest(files)}}},
 		PredicateType: PredicateType,
 		Predicate:     Predicate{Serialization: json.RawMessage(`{"method":"files","hash_type":"sha256"}`), Resources: res},
 	}
@@ -44,6 +45,15 @@ func makeBundle(t *testing.T, sign func([]byte) []byte, files []modelid.File) []
 	}
 	out, _ := json.Marshal(b)
 	return out
+}
+
+func subjectDigest(files []modelid.File) string {
+	h := sha256.New()
+	for _, f := range files {
+		raw, _ := hex.DecodeString(f.SHA256)
+		h.Write(raw)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func pemOf(t *testing.T, pub any) []byte {
@@ -166,5 +176,24 @@ func TestReferenceFixture(t *testing.T) {
 	}
 	if err := CheckFiles(signed, onDisk); err != nil {
 		t.Fatal(err)
+	}
+
+	// A changed file in a copy of the reference model must fail.
+	cp := t.TempDir()
+	for _, f := range onDisk {
+		b, _ := os.ReadFile(filepath.Join(dir, "model", filepath.FromSlash(f.Path)))
+		os.MkdirAll(filepath.Dir(filepath.Join(cp, filepath.FromSlash(f.Path))), 0o755)
+		os.WriteFile(filepath.Join(cp, filepath.FromSlash(f.Path)), b, 0o644)
+	}
+	os.WriteFile(filepath.Join(cp, "model.safetensors"), []byte("tampered\n"), 0o644)
+	tampered, _ := modelid.HashDir(cp, modelid.DefaultIgnore)
+	if err := CheckFiles(signed, tampered); err == nil {
+		t.Fatal("tampered copy of the reference model passed")
+	}
+
+	// A subject digest that disagrees with the resources must fail.
+	st.Subject[0].Digest["sha256"] = strings.Repeat("0", 64)
+	if _, err := st.Files(); err == nil {
+		t.Fatal("bad subject digest accepted")
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"crypto/sha512"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -183,7 +184,31 @@ func (s *Statement) Files() ([]modelid.File, error) {
 	if len(files) == 0 {
 		return nil, errors.New("statement lists no resources")
 	}
+	if err := s.checkSubject(files); err != nil {
+		return nil, err
+	}
 	return files, nil
+}
+
+// checkSubject confirms the statement's single subject digest. OMS computes
+// it as SHA-256 over the raw bytes of every resource digest, concatenated
+// in path order (checked against model_signing 1.1.1).
+func (s *Statement) checkSubject(files []modelid.File) error {
+	if len(s.Subject) != 1 {
+		return fmt.Errorf("expected one subject, got %d", len(s.Subject))
+	}
+	h := sha256.New()
+	for _, f := range files {
+		raw, err := hex.DecodeString(f.SHA256)
+		if err != nil || len(raw) != sha256.Size {
+			return fmt.Errorf("resource %q: bad digest", f.Path)
+		}
+		h.Write(raw)
+	}
+	if got, want := hex.EncodeToString(h.Sum(nil)), strings.ToLower(s.Subject[0].Digest["sha256"]); got != want {
+		return fmt.Errorf("subject digest %s does not match resources (%s)", want, got)
+	}
+	return nil
 }
 
 // CheckFiles requires the files on disk to match the signed list exactly:

@@ -31,9 +31,10 @@ or from the files on disk.
 
 ## Still to do for Gate A
 
-- [ ] Check `internal/oms` against a bundle made by the `model_signing`
-      reference tool (see `testdata/README.md`), and confirm how OMS computes
-      its subject digest.
+- [x] Check `internal/oms` against a bundle made by the `model_signing`
+      reference tool (1.1.1, see `testdata/README.md`). The OMS subject
+      digest is SHA-256 over the raw per-file digests, concatenated in path
+      order; the Go code now checks it.
 - [ ] Keyless verification with sigstore-go (Fulcio certificate, Rekor
       inclusion proof, identity policy).
 - [ ] Fetch a real OpenFace torrent by infohash, ideally a v2 or hybrid one,

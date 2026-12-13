@@ -14,8 +14,13 @@ printf '{"a":1}\n' > model/config.json
 printf 'tok\n' > model/sub/tokenizer.json
 openssl ecparam -name prime256v1 -genkey -noout -out key.priv
 openssl ec -in key.priv -pubout -out key.pub
-uvx --from model-signing model_signing sign key model --private-key key.priv --signature model.sig
+uvx --with certifi --with pyopenssl --from model-signing==1.1.1 \
+  model_signing sign key model --private_key key.priv --signature model.sig
 rm key.priv
 ```
 
 Commit `model/`, `model.sig` and `key.pub`, never the private key.
+
+`model-signing` 1.1.1 imports `certifi` and `pyOpenSSL` without declaring
+them as dependencies, hence the `--with` flags. It also spells its options
+with underscores (`--private_key`, `--public_key`), unlike newer docs.
