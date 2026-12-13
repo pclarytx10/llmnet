@@ -8,6 +8,40 @@ An open-source peer-to-peer network for open-weight LLMs. It uses BitTorrent-sty
 
 Nearly all open-weight models are downloaded from a single hub. That makes the hub a single point of failure, a single place where models can be censored or taken down, and a single record of who downloaded what. Moving the bytes is largely solved: projects like [OpenFace](https://github.com/openface-ai/openface) already share weights over BitTorrent. The unsolved part is letting a coding agent install multi-gigabyte files from strangers *safely*. No existing MCP server downloads peer-to-peer or verifies who published a model. That gap is llmnet's focus.
 
+## What it does for people running coding agents
+
+Coding agents increasingly set up their own tools, and a local model is one of them: for offline work, private code, cheap bulk tasks or evals. Today an agent does this through its shell, with `huggingface-cli download`, `ollama pull` or `git lfs`. Nothing in that path checks who published the files, stops pickle files or `trust_remote_code`, asks you before 20 GB lands on your disk, or records what happened. llmnet puts one checked path between the agent and the model.
+
+| Without llmnet: the agent uses its shell | With llmnet: the agent uses MCP tools |
+| --- | --- |
+| Picks a repo by name. A typo-squatted or compromised account looks the same as the real one | Every result carries a trust tier: signed by the publisher, attested by a witness against an upstream commit, or unverified |
+| Reads model cards, which are free text written by strangers, straight into its context | Gets typed fields only (size, license, format, tier); cards are for people. Prompt injection through a model card has nowhere to land |
+| Downloads first, finds out later that the model doesn't fit in VRAM | `check_fit` compares size and quantization with your GPU, RAM and disk before anything downloads |
+| Pulls whatever the repo holds, including `.bin` pickles and Python code | Only safetensors, GGUF and plain config files are allowed; headers are parsed in a sandbox before anything is promoted |
+| Installs without asking, wherever it likes | You approve each install in a prompt the agent can't answer, showing who signed it, the license and the size |
+| Leaves files any later process can swap | Models are stored read-only under a content ID, and `get_model_path` re-verifies them before handing over a path |
+| Depends on one hub being up, reachable and not rate-limiting | Fetches from BitTorrent peers and HTTPS web seeds, checking every piece, so any source that has the bytes will do |
+| Leaves no record | Every call and install is logged locally with the caller's name |
+
+### Concrete gains
+
+- **Fewer wasted downloads.** A wrong 8 GB download is minutes of bandwidth and disk churn; `check_fit` and the format check catch most of those before they start.
+- **A model you can name exactly.** The model ID is a hash of the exact files. Put it in a project's config and every teammate, CI job and agent gets byte-identical weights, from any source.
+- **An answer to "where did this model come from?"** `inspect_model` shows the publisher or witness, the upstream commit and the trust path. That is what a security or compliance review asks for.
+- **Safer autonomy.** You can let an agent manage models without watching it: a policy file decides what it may install on its own (for example, publisher-signed Apache-2.0 models under 10 GB), and everything else waits for you.
+- **Works when the hub doesn't.** Hub outages, rate limits, regional blocks and corporate filters stop a shell download. llmnet falls back to other sources, and `check_network` tells you when something on the network is blocking or intercepting traffic.
+- **Searches stay on your machine.** The catalog is downloaded and searched locally, so what you look for isn't sent anywhere. Private download mode can also hide your IP address from peers.
+
+### What it can't promise
+
+- **Bad weights.** A signature proves who published the files, not that the model behaves well. A backdoored model signed by its publisher still installs.
+- **An agent with your full privileges.** In the default mode an agent that has a shell as you could bypass the prompt, just as it could run `ollama pull`. The opt-in higher-security mode runs llmnet as its own OS user to close that gap; nothing helps against an agent with root.
+- **Swarm speed today.** In Phase 0 tests, OpenFace's web seed delivered nearly all of an 8 GB model (in about two minutes); peers added little. The peer-to-peer gains grow as people seed.
+
+### Status of these features
+
+Phase 0 built the verification, OpenFace interop, fetching, quarantine and read-only store, and read-only MCP tools (`verify_model`, `list_installed`, `get_model_path`, `check_network`). The approval prompt, policy file, search, `check_fit`, `install_model` and the audit log are Phase 1 work: see [docs/spike-phase1.md](docs/spike-phase1.md).
+
 ## Goals
 
 - **Agent-native (the core).** An MCP interface for search, inspection, fit checks, installs and verification. A human confirms every install.
