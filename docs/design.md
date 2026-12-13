@@ -50,7 +50,7 @@ A December 2026 scan found several projects that share LLM weights over BitTorre
 
 | Project | What it does | Status (Dec 2026) | Gap llmnet fills |
 | --- | --- | --- | --- |
-| [OpenFace](https://github.com/openface-ai/openface) | Written in Go on anacrolix/torrent. Hybrid BitTorrent v1+v2 with web seeds, deterministic packing of Hugging Face commits, a drop-in `HF_ENDPOINT` proxy, cross-seeding of local caches, Ed25519-signed BEP-44 DHT pointers, and HTTPS and .onion mirrors | MIT. Created Dec 10, 2026; ~400 stars and v0.3.7 three days later | Signs catalog pointers with its own key, not per-publisher OMS signatures. No trust lists or MCP |
+| [OpenFace](https://github.com/openface-ai/openface) | Written in Go on anacrolix/torrent. Hybrid BitTorrent v1+v2 with web seeds, deterministic packing of Hugging Face commits, a drop-in `HF_ENDPOINT` proxy, cross-seeding of local caches, Ed25519-signed BEP-44 DHT pointers, and HTTPS and .onion mirrors | MIT. Created Dec 10, 2026; ~400 stars and v0.3.7 three days later | Manifests and DHT pointers are signed by two OpenFace-run witness keys, not by each model's publisher. No transparency log, trust lists or MCP |
 | [llama.garden](https://www.reddit.com/r/LocalLLaMA/comments/1v2glcx/torrents_arrived/) | Torrents plus web seeds, each tied to a specific Hugging Face commit | Announced July 2026 | No registry, signing or agent access |
 | [LlamaTor](https://github.com/Nondzu/LlamaTor) | Shares models over BitTorrent | No commits since January 2025 | Inactive |
 | [hf-torrent](https://pypi.org/project/hf-torrent) | Downloads Hugging Face models over BitTorrent using aria2c | No releases since 2024 | Inactive |
@@ -467,7 +467,7 @@ Each gate is a go or no-go review. **Gate A:** pick iroh or libtorrent from spik
 ## Open questions
 
 - [ ] **Project name.** `llmnet` in this doc is a placeholder.
-- [ ] **iroh or libtorrent as the main transport?** iroh offers verified streaming and Rust-native QUIC. libtorrent offers maturity and an existing seeder base. A two-week spike should settle this with throughput numbers.
+- [ ] **Transport: build, adopt or fork?** iroh, libtorrent, or building on OpenFace's swarm. A two-week spike with throughput numbers should settle it.
 - [ ] **Chunk size and chunking method.** FastCDC at 4 MiB versus fixed chunks aligned to tensor boundaries. Measure the dedupe ratio on real fine-tune and quantization families (Llama, Qwen, Mistral).
 - [ ] **Who runs the first logs and witnesses?** We need at least two independent operators at launch.
 - [ ] **Who maintains the default trust list?** We need a governance model before 1.0.
