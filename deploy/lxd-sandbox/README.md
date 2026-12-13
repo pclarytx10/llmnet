@@ -30,6 +30,17 @@ while the repo is public.
 The script is safe to re-run. It ends by running `check-isolation.sh`
 inside the container, which fails if the LAN, Tailscale or host is reachable.
 
+The check always probes the host through the bridge. `setup-host.sh` also
+works out the host's LAN address, LAN router and Tailscale address on the
+host and probes those. To probe other machines, copy
+`isolation-targets.example` to `isolation-targets.local` next to the
+scripts and list them as `address:port:label`. That file is git-ignored,
+so your addresses stay out of the repo. To rerun the check by hand:
+
+```bash
+lxc exec llmnet-sandbox -- /root/check-isolation.sh 192.168.1.20:22:NAS
+```
+
 ## Use
 
 ```bash

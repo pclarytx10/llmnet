@@ -94,5 +94,24 @@ if [ -f "$HERE/llmnet.bundle" ]; then
 fi
 lxc file push "$HERE/provision.sh" "$NAME/root/provision.sh" --mode 0755
 lxc exec "$NAME" -- /root/provision.sh
+# Targets the sandbox must not reach, worked out on this host so no
+# addresses are kept in the repo.
+targets=()
+lan_ip=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}')
+router=$(ip -4 route show default 2>/dev/null | awk '{print $3; exit}')
+[ -n "$lan_ip" ] && targets+=("$lan_ip:22:host LAN address")
+[ -n "$router" ] && targets+=("$router:80:LAN router")
+if command -v tailscale >/dev/null; then
+  ts_ip=$(tailscale ip -4 2>/dev/null | head -1)
+  [ -n "$ts_ip" ] && targets+=("$ts_ip:22:host Tailscale address")
+fi
+if [ -f "$HERE/isolation-targets.local" ]; then
+  while IFS= read -r line; do
+    line=${line%%#*}
+    line=${line#"${line%%[![:space:]]*}"}; line=${line%"${line##*[![:space:]]}"}
+    [ -n "$line" ] && targets+=("$line")
+  done < "$HERE/isolation-targets.local"
+fi
+
 lxc file push "$HERE/check-isolation.sh" "$NAME/root/check-isolation.sh" --mode 0755
-lxc exec "$NAME" -- /root/check-isolation.sh
+lxc exec "$NAME" -- /root/check-isolation.sh "${targets[@]}"
