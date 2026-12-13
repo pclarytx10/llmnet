@@ -6,15 +6,15 @@ An open-source peer-to-peer network for open-weight LLMs. It uses BitTorrent-sty
 
 ## Why
 
-Nearly all open-weight models are downloaded from a single hub. That makes the hub a single point of failure, a single place where models can be censored or taken down, and a single record of who downloaded what. Moving the bytes is a solved problem. The unsolved part is letting an agent install multi-gigabyte files from strangers *safely*. That's this project's focus.
+Nearly all open-weight models are downloaded from a single hub. That makes the hub a single point of failure, a single place where models can be censored or taken down, and a single record of who downloaded what. Moving the bytes is largely solved: projects like [OpenFace](https://github.com/openface-ai/openface) already share weights over BitTorrent. The unsolved part is letting a coding agent install multi-gigabyte files from strangers *safely*. No existing MCP server downloads peer-to-peer or verifies who published a model. That gap is llmnet's focus.
 
 ## Goals
 
+- **Agent-native (the core).** An MCP interface for search, inspection, fit checks, installs and verification. A human confirms every install.
 - **Distributed hosting.** No single operator can take down or alter a model.
 - **Verifiable integrity.** Every byte is checked against a content hash. Every model is tied to a signed publisher and its upstream source.
 - **Modern encryption.** Every peer connection is authenticated and encrypted, with hybrid post-quantum key exchange.
 - **Optional anonymity.** Download, and optionally seed, without revealing your IP address.
-- **Agent-native.** An MCP interface for search, inspection, fit checks, installs and verification. A human confirms every install.
 
 ### Non-goals
 
@@ -28,9 +28,10 @@ Full design: [docs/design.md](docs/design.md), covering the threat model, manife
 | --- | --- |
 | Transport | QUIC (iroh), BLAKE3 verified streaming, and a BitTorrent v2 (BEP 52) bridge |
 | Content | Content-defined chunks deduplicated across fine-tunes and quantizations. Only safetensors and GGUF files |
-| Crypto | TLS 1.3 with X25519 + ML-KEM-768. Publisher signatures use Ed25519 + ML-DSA-65 |
+| Signing | [OpenSSF Model Signing](https://github.com/sigstore/model-transparency) bundles (Sigstore keyless or key-based), plus a signed in-toto attestation for license, provenance and transport hints |
+| Crypto | TLS 1.3 with X25519 + ML-KEM-768 key exchange |
 | Anonymity | Three modes: standard, private download, and full onion (seeders also hidden). Tor runs through Arti |
-| Registry | Append-only transparency log with witnesses (RFC 9162 style). No blockchain |
+| Registry | Sigstore Rekor for keyless signatures, plus an append-only llmnet log with witnesses for everything else. No blockchain |
 | Trust | Signed trust lists and block lists that each user subscribes to |
 | Agents | Local-only MCP server that returns typed data and never raw model cards. Installs need a human's approval |
 | Safety | Downloads go to quarantine, are hash- and signature-checked, run through sandboxed format parsers, and then become read-only |
@@ -59,7 +60,7 @@ Coding agent ──► MCP server ──► Local daemon ──► Peers / DHT /
 
 - **[OpenFace](https://github.com/openface-ai/openface)** shares model archives over BitTorrent v2 and web seeds. It overlaps most with llmnet, and we may build on it.
 - **[llama.garden](https://www.reddit.com/r/LocalLLaMA/comments/1v2glcx/torrents_arrived/)** publishes torrents pinned to Hugging Face commits.
-- **[sigstore/model-transparency](https://github.com/sigstore/model-transparency)** is OpenSSF's model-signing library. We plan to reuse its signature format.
+- **[sigstore/model-transparency](https://github.com/sigstore/model-transparency)** is OpenSSF's model-signing library. llmnet uses its signature format.
 - **[iroh-blobs](https://docs.iroh.computer/protocols/blobs.md)** is the candidate transport, with BLAKE3 verified streaming.
 - **[DeHug](https://pypi.org/project/dehug/)** pairs IPFS storage with a smart-contract registry.
 - **[ollama-mcp](https://github.com/rawveg/ollama-mcp)** lets agents manage models through a central hub.

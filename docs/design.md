@@ -6,15 +6,15 @@ Status: draft · December 2026
 
 This is an open-source peer-to-peer network that distributes open-weight LLMs. It uses BitTorrent-style swarming and post-quantum encryption, and Tor-based anonymity is optional. Instead of a blockchain, a signed transparency log records who published what. An MCP server lets coding agents search for, verify and (with a person's approval) install models.
 
-The central design bet: **content integrity and publisher trust are the product.** Fast distribution is a solved problem. Safely letting an agent install multi-gigabyte files from strangers is not.
+The central design bet: **agent-safe installs are the product.** Peer-to-peer distribution of model weights already exists (see [Related projects](#related-projects)), and model signing already has a standard (OpenSSF Model Signing). No existing MCP server downloads models peer-to-peer or checks who published them. llmnet's main contribution is the layer between a coding agent and a swarm of strangers: publisher verification, trust policy and human-approved installs.
 
 ## Goals
 
-1. **Distributed hosting.** No single operator can take down or alter a model. Any peer can seed.
-2. **Verifiable integrity.** Every byte is checked against a content hash. Every model is tied to a signed publisher identity and its upstream source.
-3. **Modern encryption.** Every peer connection is authenticated and encrypted, with post-quantum key exchange.
-4. **Optional anonymity.** A user can download, and optionally seed, without revealing their IP address to peers or trackers.
-5. **Agent-native access.** A coding agent can search, inspect, verify and install models through MCP, with a human confirming installs.
+1. **Agent-native access.** A coding agent can search, inspect, verify and install models through MCP, with a human confirming installs. This is llmnet's main differentiator.
+2. **Verifiable provenance.** Every model is signed in the [OpenSSF Model Signing](https://github.com/sigstore/model-transparency) (OMS) format and tied to a publisher identity and its upstream source. Every byte is checked against a content hash.
+3. **Distributed hosting.** No single operator can take down or alter a model. Any peer can seed.
+4. **Modern encryption.** Every peer connection is authenticated and encrypted, with post-quantum key exchange.
+5. **Optional anonymity.** A user can download, and optionally seed, without revealing their IP address to peers or trackers.
 6. **Reasonable throughput.** Downloads of 5–400 GB models finish in roughly the time a direct mirror would take, when anonymity is off.
 
 ## Non-goals
@@ -50,7 +50,7 @@ A December 2026 scan found several projects that share LLM weights over BitTorre
 
 | Project | What it does | Status (Dec 2026) | Gap llmnet fills |
 | --- | --- | --- | --- |
-| [OpenFace](https://github.com/openface-ai/openface) | BitTorrent v2 swarms plus HTTP web seeds. A central service holds manifests and indexes. Data is checked with SHA-256 Merkle hashes | MIT, ~400 stars, active | Checks that files arrived intact, not who published them. No signing, trust lists or MCP |
+| [OpenFace](https://github.com/openface-ai/openface) | Written in Go on anacrolix/torrent. Hybrid BitTorrent v1+v2 with web seeds, deterministic packing of Hugging Face commits, a drop-in `HF_ENDPOINT` proxy, cross-seeding of local caches, Ed25519-signed BEP-44 DHT pointers, and HTTPS and .onion mirrors | MIT. Created Dec 10, 2026; ~400 stars and v0.3.7 three days later | Signs catalog pointers with its own key, not per-publisher OMS signatures. No trust lists or MCP |
 | [llama.garden](https://www.reddit.com/r/LocalLLaMA/comments/1v2glcx/torrents_arrived/) | Torrents plus web seeds, each tied to a specific Hugging Face commit | Announced July 2026 | No registry, signing or agent access |
 | [LlamaTor](https://github.com/Nondzu/LlamaTor) | Shares models over BitTorrent | No commits since January 2025 | Inactive |
 | [hf-torrent](https://pypi.org/project/hf-torrent) | Downloads Hugging Face models over BitTorrent using aria2c | No releases since 2024 | Inactive |
@@ -83,8 +83,8 @@ A December 2026 scan found several projects that share LLM weights over BitTorre
 ### What this changes in the plan
 
 1. Contact OpenFace before Phase 0. Its swarm roughly matches the Phase 1 goals, so llmnet could add the trust and agent layers on top of it.
-2. Adopt the OpenSSF model-signing format for manifest signatures.
-3. Lead with what no one else offers: signed provenance, trust lists and agent-safe installs.
+2. **Adopted:** OpenSSF Model Signing is the signature format (see [Model manifest format](#model-manifest-format)).
+3. **Adopted:** the agent layer (MCP server, trust policy, install pipeline) is the product's center (see [Summary](#summary)).
 
 Status and star counts were checked on GitHub on 2026-12-13. The other details come from project pages and news posts, and none of the software has been tested.
 
@@ -153,7 +153,7 @@ The network is content-addressed by BLAKE3 hash and carried over QUIC. It reuses
 - **Chunks.** Each weight file is split into chunks of about 4 MiB by content-defined chunking (FastCDC). Chunks are addressed by their BLAKE3 hash.
 - **Deduplication.** A fine-tune that changes only some tensors shares every unchanged chunk with its base model. Re-uploads and quantization variants that share tensors also dedupe.
 - **Verified streaming.** A BLAKE3 tree (Bao encoding) lets a client verify every 16 KiB of a chunk as it arrives. A bad peer is caught on the first bad piece.
-- **Model root.** The model's identity is the hash of its signed manifest, which lists every file and chunk hash.
+- **Model identity.** A model is identified by the digest of its OMS signature bundle, which lists every file's SHA-256. BLAKE3 chunk roots are transport hints in the metadata attestation.
 
 ### Peer discovery
 
@@ -176,21 +176,21 @@ The network is content-addressed by BLAKE3 hash and carried over QUIC. It reuses
 
 ## Cryptography
 
-Every primitive is a current standard, and everything long-lived is post-quantum or hybrid. Signatures and key exchange are versioned, so algorithms can be swapped later.
+Every primitive is a current standard. Key exchange is post-quantum hybrid from day one. Publisher signatures use the OpenSSF Model Signing standard so that existing tools can verify them. That standard has no post-quantum algorithm yet, and we accept the gap for now in exchange for interoperability. Signatures and key exchange are versioned, so algorithms can be swapped later.
 
 | Purpose | Algorithm | Notes |
 | --- | --- | --- |
 | Peer link encryption | TLS 1.3 inside QUIC | Peers authenticate with raw public keys, not certificates |
 | Key exchange | X25519 + ML-KEM-768 hybrid (FIPS 203) | Protects against recording traffic now and decrypting it later |
 | Peer identity | Ed25519 | Short-lived, and rotated in anonymous mode so sessions can't be linked |
-| Publisher signatures | Ed25519 + ML-DSA-65 dual signature (FIPS 204) | Both must verify. Signatures last for years, so they need a post-quantum component |
-| Content hashing | BLAKE3 (chunks), SHA-256 (BitTorrent v2 bridge and Hugging Face cross-checks) | |
-| Transparency log | Merkle tree log with SHA-256, as in RFC 9162 | Log checkpoints are signed by the log and countersigned by witnesses |
+| Publisher signatures | OpenSSF Model Signing (Sigstore bundle with a DSSE envelope and an in-toto statement) | Sigstore keyless certificates, a private key, a certificate, or a PKCS#11 hardware key. Post-quantum signatures are added when OMS supports them (see Open questions) |
+| Content hashing | SHA-256 per file (the OMS default), BLAKE3 for transport chunks | |
+| Transparency log | Sigstore Rekor for keyless signatures, plus an llmnet log (RFC 9162-style Merkle log) for key-signed models, trust lists and yanks | Log checkpoints are signed by the log and countersigned by witnesses |
 | Local key storage | OS keychain, Secure Enclave or TPM where available | Publisher keys can live on a hardware key (FIDO2 or YubiKey via PKCS#11) |
 
 ### Rules
 
-- Don't invent any cryptography. Use audited libraries: rustls, the RustCrypto ML-KEM and ML-DSA crates (or aws-lc-rs), and blake3.
+- Don't invent any cryptography or signature formats. Use audited libraries: rustls, the RustCrypto ML-KEM crate (or aws-lc-rs), blake3, and a Sigstore client (sigstore-rs, or the `model_signing` reference implementation for test vectors).
 - Every signed object carries an algorithm identifier and a version. Clients refuse unknown or deprecated algorithms.
 - Publisher key rotation and revocation are entries in the transparency log, signed by the old key or by a pre-committed recovery key.
 
@@ -232,14 +232,16 @@ Names and trust live in three separate layers. A transparency log records what w
 
 ### Publisher identity
 
-- A publisher is a key pair, Ed25519 plus ML-DSA-65. Its ID is the hash of both public keys, shown as `pub1…` in base32.
-- **Optional identity binding.** A publisher can prove control of a domain (a DNS TXT record or `/.well-known/`), a Hugging Face org, or a GitHub org. Proofs are signed statements in the log, and clients show them as "verified as meta-llama on Hugging Face".
-- **Anonymous publishers are allowed.** Their models carry no binding, and the default trust lists don't include them.
+- A publisher is whatever OMS can verify: a Sigstore keyless identity, a public key, or a certificate chain.
+- **Keyless identities (preferred for labs).** Signing through Sigstore ties a model to an OIDC identity, such as a GitHub Actions workflow in the publisher's org or a verified email address. The signature is recorded in Rekor. This gives identity binding without llmnet building its own.
+- **Key-based publishers.** An Ed25519 or ECDSA key, optionally on a hardware key through PKCS#11. Its ID is the hash of the public key, shown as `pub1…` in base32. A key-based publisher can add a signed proof of a domain (DNS TXT or `/.well-known/`) to the llmnet log.
+- **Anonymous publishers are allowed.** They sign with a bare key and no identity binding, and the default trust lists don't include them.
 
 ### Transparency log
 
-- An append-only Merkle log (RFC 9162 style) records every manifest, key binding, rotation, revocation and yank (a publisher withdrawing a version).
-- **Several independent logs** can run. A manifest must appear in at least one log the client trusts before it installs.
+- Keyless OMS signatures are already recorded in **Sigstore's Rekor** log. llmnet verifies their inclusion proofs and doesn't duplicate them.
+- An **llmnet log** (append-only Merkle log, RFC 9162 style) records what Rekor doesn't cover: key-signed models, metadata attestations, domain bindings, key rotations, revocations, trust lists and yanks (a publisher withdrawing a version).
+- **Several independent logs** can run. A model must appear in Rekor or in at least one llmnet log the client trusts before it installs.
 - **Witnesses** (independent servers) cosign log checkpoints, so a log can't show different histories to different users.
 - **Gossip.** Clients exchange the latest checkpoints over the DHT and Nostr, and flag any log that contradicts itself.
 - A log can't block a publisher it doesn't like: publishers can use any log, and clients can trust several.
@@ -247,7 +249,7 @@ Names and trust live in three separate layers. A transparency log records what w
 ### Human-readable names
 
 - Names look like `<publisher-handle>/<model>@<version>`, for example `qwen/Qwen3-32B@2026-06-01`.
-- A name resolves to a manifest hash through a signed record from that publisher (BEP 46 mutable DHT item) that is also logged. The log entry is what makes it trusted.
+- A name resolves to a model ID through a signed record from that publisher (BEP 46 mutable DHT item) that is also logged. The log entry is what makes it trusted.
 - Handles aren't globally unique. A trust list maps handles to publisher keys, much like a package repository's signing keys.
 
 ### Trust lists
@@ -259,75 +261,101 @@ Names and trust live in three separate layers. A transparency log records what w
 
 ## Model manifest format
 
-Every model version is one signed manifest in canonical JSON (RFC 8785, JSON Canonicalization Scheme). The manifest's hash is the model's identity. A client trusts nothing about a model that isn't in its manifest.
+A model version is described by two signed documents, both in standard in-toto and Sigstore formats. llmnet doesn't define its own signature format.
+
+1. **OMS signature bundle (`model.sig`).** This is produced by OpenSSF Model Signing, unchanged. Its in-toto statement lists every file and its SHA-256 digest. Anyone can verify it with the stock `model_signing verify` tool, without llmnet.
+2. **llmnet metadata attestation (`llmnet.intoto.json`).** This is a DSSE-signed in-toto statement that carries what OMS doesn't: license, provenance, model facts and web seeds. Its subject is the digest of the OMS bundle, so the two can't be separated. It is signed by the same identity.
+
+The model's identity is the digest of the OMS bundle. A client trusts nothing about a model that isn't in one of these two documents.
+
+### OMS signature bundle (abridged)
+
+The OMS format is a Sigstore bundle containing a DSSE envelope with an in-toto statement. Field names below follow the [model_signing format](https://github.com/sigstore/model-transparency/blob/main/docs/model_signing_format.md). Check the spec for the exact current schema.
 
 ```json
 {
-  "schema": "llmnet.manifest/v1",
-  "name": "qwen/Qwen3-32B-Instruct",
-  "version": "2026-06-01",
-  "publisher": "pub1q8x…",
-  "license": { "spdx": "Apache-2.0", "url": "https://…/LICENSE" },
-  "provenance": {
-    "upstream": "hf://Qwen/Qwen3-32B-Instruct",
-    "upstream_commit": "a1b2c3…",
-    "derived_from": null,
-    "transform": null
-  },
-  "model": {
-    "architecture": "qwen3",
-    "parameters": 32800000000,
-    "context_length": 131072,
-    "format": "safetensors",
-    "dtype": "bf16",
-    "tasks": ["chat", "code", "tool-use"]
-  },
-  "files": [
-    {
-      "path": "model-00001-of-00017.safetensors",
-      "size": 3963000000,
-      "blake3": "…",
-      "sha256": "…",
-      "chunks": "blake3:…"
-    }
-  ],
-  "web_seeds": ["https://huggingface.co/Qwen/Qwen3-32B-Instruct/resolve/a1b2c3/"],
-  "card": { "blake3": "…", "path": "README.md" },
-  "evals": [{ "name": "…", "url": "…" }],
-  "created": "2026-06-01T00:00:00Z",
-  "signatures": [
-    { "alg": "ed25519", "key": "…", "sig": "…" },
-    { "alg": "ml-dsa-65", "key": "…", "sig": "…" }
-  ],
-  "log_inclusion": [{ "log": "…", "index": 18233, "proof": "…" }]
+  "_type": "https://in-toto.io/Statement/v1",
+  "subject": [{ "name": "Qwen3-32B-Instruct", "digest": { "sha256": "…" } }],
+  "predicateType": "https://model_signing/signature/v1.0",
+  "predicate": {
+    "serialization": { "method": "files", "hash_type": "sha256", "allow_symlinks": false },
+    "resources": [
+      { "name": "model-00001-of-00017.safetensors", "algorithm": "sha256", "digest": "…" },
+      { "name": "config.json", "algorithm": "sha256", "digest": "…" }
+    ]
+  }
 }
 ```
 
+### llmnet metadata attestation
+
+```json
+{
+  "_type": "https://in-toto.io/Statement/v1",
+  "subject": [{ "name": "model.sig", "digest": { "sha256": "<digest of the OMS bundle>" } }],
+  "predicateType": "https://github.com/pclarytx10/llmnet/attestation/metadata/v1",
+  "predicate": {
+    "name": "qwen/Qwen3-32B-Instruct",
+    "version": "2026-06-01",
+    "license": { "spdx": "Apache-2.0", "url": "https://…/LICENSE" },
+    "provenance": {
+      "upstream": "hf://Qwen/Qwen3-32B-Instruct",
+      "upstream_commit": "a1b2c3…",
+      "derived_from": null,
+      "transform": null
+    },
+    "model": {
+      "architecture": "qwen3",
+      "parameters": 32800000000,
+      "context_length": 131072,
+      "format": "safetensors",
+      "dtype": "bf16",
+      "tasks": ["chat", "code", "tool-use"]
+    },
+    "transport": {
+      "btv2_infohash": "…",
+      "blake3_roots": { "model-00001-of-00017.safetensors": "…" },
+      "web_seeds": ["https://huggingface.co/Qwen/Qwen3-32B-Instruct/resolve/a1b2c3/"]
+    },
+    "card": { "sha256": "…", "path": "README.md" },
+    "evals": [{ "name": "…", "url": "…" }]
+  }
+}
+```
+
+The `transport` block is a set of hints only. Integrity always comes from the OMS file digests, whatever transport delivered the bytes.
+
 ### Validation rules
 
-- `format` must be `safetensors` or `gguf`. Manifests listing `.bin`, `.pt`, `.pkl`, `.py` or any other executable files are rejected.
-- Only these files are allowed: `config.json`, `tokenizer.json`, `tokenizer_config.json`, `generation_config.json`, chat templates, `LICENSE` and `README.md`. Each has a size limit.
-- **Derived models** (quantizations, fine-tunes, merges) must set `derived_from` to the parent manifest's hash. They must also set `transform`, for example `{"tool": "llama.cpp quantize", "version": "b6123", "params": "Q4_K_M"}`, so anyone can rebuild the model and check the result.
-- Signatures cover the canonical JSON with the `signatures` and `log_inclusion` fields removed.
+- Both documents must verify against the same signer identity. That identity must meet the user's trust policy and appear in Rekor or a trusted llmnet log.
+- Every file in the OMS `resources` list must match on disk after download. A file present on disk but missing from the list fails the install.
+- `format` must be `safetensors` or `gguf`. Models containing `.bin`, `.pt`, `.pkl`, `.py` or any other executable files are rejected.
+- Only these other files are allowed: `config.json`, `tokenizer.json`, `tokenizer_config.json`, `generation_config.json`, chat templates, `LICENSE` and `README.md`. Each has a size limit.
+- **Derived models** (quantizations, fine-tunes, merges) must set `derived_from` to the parent's OMS bundle digest. They must also set `transform`, for example `{"tool": "llama.cpp quantize", "version": "b6123", "params": "Q4_K_M"}`, so anyone can rebuild the model and check the result.
 - Chat templates (Jinja) are treated as untrusted. Inference tools must render them in a sandbox, which is a known risk in llama.cpp and transformers.
+- If OMS later adds model-card predicates to its own statement, llmnet will move matching fields there and keep the attestation for the rest.
 
 ## MCP server interface for coding agents
+
+This is the part of llmnet nothing else provides. Existing MCP servers for local models (ollama-mcp, LM Studio MCP Bridge, Local AI MCP) wrap central hubs. None of them downloads peer-to-peer, checks who published a model, or requires a person to approve installs. The MCP server and the install pipeline behind it get the most design and review effort.
 
 The MCP server runs locally next to the daemon. It gives agents structured, typed data and never free text that an agent might follow as instructions. Installing a model needs a human's confirmation unless the user has set a policy that allows it.
 
 ### Tools
 
+A *model ID* is the SHA-256 digest of a model's OMS signature bundle.
+
 | Tool | Inputs | Returns | Side effects |
 | --- | --- | --- | --- |
-| `search_models` | query, filters: architecture, max parameters, max size GB, format, quantization, license, task, `trusted_only` (default true) | List of model summaries: name, version, publisher, trust status, size, format, license, manifest hash | None |
-| `inspect_model` | name or manifest hash | Full manifest fields, trust path, log inclusion status, provenance chain, peer and seeder count, estimated download time | None |
-| `check_fit` | manifest hash, optional target device | Whether it fits in local VRAM and RAM at its quantization, and the disk space needed | None (reads hardware info) |
-| `install_model` | manifest hash, destination (default: managed store), `dry_run` | A job ID, plus the confirmation prompt shown to the user | Downloads after the user confirms |
+| `search_models` | query, filters: architecture, max parameters, max size GB, format, quantization, license, task, `trusted_only` (default true) | List of model summaries: name, version, publisher, trust status, size, format, license, model ID | None |
+| `inspect_model` | name or model ID | Full manifest fields, trust path, log inclusion status, provenance chain, peer and seeder count, estimated download time | None |
+| `check_fit` | model ID, optional target device | Whether it fits in local VRAM and RAM at its quantization, and the disk space needed | None (reads hardware info) |
+| `install_model` | model ID, destination (default: managed store), `dry_run` | A job ID, plus the confirmation prompt shown to the user | Downloads after the user confirms |
 | `install_status` | job ID | Progress, speed, peers, verification state | None |
-| `verify_model` | path or manifest hash | Hash, signature and log checks, each pass or fail | None |
-| `list_installed` | none | Installed models with paths and manifest hashes | None |
-| `get_model_path` | manifest hash | Local path plus suggested settings for llama.cpp, vLLM or Ollama | None |
-| `remove_model` | manifest hash | Confirmation | Deletes after the user confirms |
+| `verify_model` | path or model ID | Hash, signature and log checks, each pass or fail | None |
+| `list_installed` | none | Installed models with paths and model IDs | None |
+| `get_model_path` | model ID | Local path plus suggested settings for llama.cpp, vLLM or Ollama | None |
+| `remove_model` | model ID | Confirmation | Deletes after the user confirms |
 
 ### Agent-safety rules
 
@@ -349,11 +377,11 @@ The MCP server runs locally next to the daemon. It gives agents structured, type
 
 An install moves through fixed stages, and any failure stops it with nothing written outside quarantine. A model becomes visible to inference tools only after every check passes.
 
-1. **Resolve.** Name to manifest hash, through a trusted log entry.
+1. **Resolve.** Name to model ID, through a trusted log entry.
 2. **Policy check.** Trust list, license, size and format against the user's policy. Untrusted means stop, or ask in `warn` mode.
 3. **Human confirmation**, unless the policy allows an automatic install.
 4. **Fetch into quarantine.** Chunks go to a quarantine directory. Each 16 KiB is verified as it arrives, and bad peers are banned.
-5. **Assemble and verify.** Whole-file BLAKE3 and SHA-256 must match the manifest. Signatures are checked again.
+5. **Assemble and verify.** Every file's SHA-256 must match the OMS bundle, and no extra files may be present. The OMS signature and the metadata attestation are checked again.
 6. **Static checks**, run in a sandboxed parser process:
     - safetensors: the header is valid JSON under 100 MB, and tensor offsets are in bounds and don't overlap.
     - GGUF: the version is supported, metadata counts and string lengths are bounded, and tensor offsets are in bounds. These checks target known GGUF parser bugs.
@@ -434,7 +462,7 @@ flowchart LR
 
 Each gate is a go or no-go review. **Gate A:** pick iroh or libtorrent from spike throughput numbers. **Gate B:** dedupe saves real space on fine-tune families, and swarm downloads keep pace with a direct mirror. **Gate C:** an outside security review of the install pipeline, parser sandbox and MCP server, done before anonymity ships.
 
-**Suggested stack:** Rust (tokio, iroh or libtorrent-rs bindings, rustls, arti-client, blake3, RustCrypto ML-KEM and ML-DSA) and the `rmcp` crate for the MCP server. The UI is a CLI first, with a Tauri desktop app later.
+**Suggested stack:** Rust (tokio, iroh or libtorrent-rs bindings, rustls, arti-client, blake3, RustCrypto ML-KEM, sigstore-rs) and the `rmcp` crate for the MCP server. The UI is a CLI first, with a Tauri desktop app later.
 
 ## Open questions
 
@@ -446,4 +474,6 @@ Each gate is a go or no-go review. **Gate A:** pick iroh or libtorrent from spik
 - [ ] **Is Tor bandwidth acceptable?** Ask the Tor Project before shipping full onion seeding by default.
 - [ ] **Hugging Face relationship.** Ask whether it would cooperate (mirroring, identity binding through its API) or whether we should only reference it as a web seed.
 - [ ] **Legal review** of seeder liability, export controls and EU AI Act distributor duties.
+- [ ] **Post-quantum publisher signatures.** OMS and Sigstore don't offer ML-DSA yet. Track Sigstore's post-quantum work, and decide whether to add an optional ML-DSA co-signature in the metadata attestation before then.
+- [ ] **Reliance on public Sigstore.** Keyless signing depends on Fulcio and Rekor, which the Linux Foundation runs. Decide whether llmnet logs should mirror or witness Rekor checkpoints.
 - [ ] **Signals for backdoored or poisoned models.** Is there anything practical beyond provenance? Track research on weight scanning and behavioural evals.
