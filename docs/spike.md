@@ -17,9 +17,10 @@ OpenFace swarm, end to end.
 | Model ID | `internal/modelid` | Done. Hashes a directory, rejects symlinks and path tricks |
 | OMS verification (key-based) | `internal/oms` | Done for ECDSA P-256/384/521 and Ed25519 keys, standard library only. Checks the DSSE signature, statement and predicate types, then requires the files on disk to match the signed list exactly |
 | BitTorrent back end | `internal/fetch` | Downloads a magnet link into a quarantine directory with anacrolix/torrent. Tested against a local seeder |
-| MCP server | `internal/mcpserver` | Stdio server with the read-only `model_id`, `verify_model` and `check_network` tools |
+| MCP server | `internal/mcpserver` | Stdio server with the read-only `model_id`, `verify_model`, `verify_openface_model` and `check_network` tools |
 | Network check | `internal/netcheck` | Detects block pages, TLS interception, DNS sinkholes and unreachable hosts, with advice for known filters (Xfinity). Runs before each fetch, as `llmnet netcheck`, and as the `check_network` MCP tool |
-| CLI | `cmd/llmnet` | `modelid`, `verify`, `fetch`, `netcheck`, `mcp`, `version` |
+| OpenFace adapter | `internal/openface` | Verifies OpenFace witness signatures and maps the signed file list to a model ID at the mirror-attested tier |
+| CLI | `cmd/llmnet` | `modelid`, `verify`, `verify-openface`, `fetch`, `netcheck`, `mcp`, `version` |
 
 ## Model ID
 
@@ -43,12 +44,17 @@ or from the files on disk.
       11 files) in 7 s from its `.torrent`. All 11 files matched OpenFace's
       per-file SHA-256 list. The magnet link alone stalled: its one seeder
       never sent the file list, so web seeds were never tried.
-- [ ] Map OpenFace's per-file SHA-256 list onto a model ID. OpenFace counts
-      `.gitattributes` as a model file and llmnet (like OMS) ignores it, so
-      the adapter must drop it before computing the ID.
+- [x] Map OpenFace's per-file SHA-256 list onto a model ID. The adapter
+      drops `.gitattributes` (as OMS does), and the ID from the signed list
+      matches the ID computed from the downloaded files.
 - [ ] Report which source served the bytes (peers or which web seed).
-- [ ] OpenFace adapter: verify its Ed25519 witness signatures and report the
-      model as mirror-attested.
+- [x] OpenFace adapter (`internal/openface`): recomputes OpenFace's
+      canonical digest, verifies v1 and v2 Ed25519 witness signatures
+      against a trust list, and reports the model as mirror-attested.
+      Checked end to end in the sandbox on the Qwen2.5-0.5B download; a
+      one-byte change to any file fails it. OpenFace's live manifests carry
+      only v1 signatures, so the witness name is unsigned: llmnet shows the
+      name from the user's trust list instead.
 - [ ] End-to-end demo: magnet → quarantine → OMS verify → read-only store.
 - [ ] Throughput numbers on a multi-GB model.
 - [ ] Decide the sidecar protocol (gRPC or framed stdio) for Phase 3.
@@ -59,6 +65,7 @@ or from the files on disk.
 go build ./cmd/llmnet
 ./llmnet modelid path/to/model
 ./llmnet verify --bundle model.sig --key key.pub path/to/model
+./llmnet verify-openface --manifest manifest.json path/to/model
 ./llmnet fetch --quarantine ./quarantine 'magnet:?xt=urn:btih:...'
 ```
 
