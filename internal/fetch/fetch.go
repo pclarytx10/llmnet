@@ -13,10 +13,15 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/metainfo"
+	"github.com/anacrolix/torrent/storage"
 )
 
 // Options control a fetch.
@@ -31,9 +36,18 @@ type Options struct {
 
 // Result describes a finished download.
 type Result struct {
-	Name string // torrent name: the file, or the top directory, inside Quarantine
-	Dir  string // absolute path of the downloaded content
-	Size int64
+	Name    string // torrent name: the file, or the top directory, inside Quarantine
+	Dir     string // absolute path of the downloaded content
+	Size    int64
+	Sources []Source // who served the bytes, most first
+}
+
+// Source is one peer or web seed and the useful bytes it delivered,
+// counted per received chunk.
+type Source struct {
+	Kind    string `json:"kind"`    // "peer" or "webseed"
+	Address string `json:"address"` // peer IP:port, or web seed host
+	Bytes   int64  `json:"bytes"`
 }
 
 // Magnet downloads the torrent behind a magnet URI into opts.Quarantine.
@@ -108,6 +122,19 @@ func run(ctx context.Context, opts Options, add func(*torrent.Client) (*torrent.
 		cfg.DisableTrackers = true
 		cfg.DisablePEX = true
 	}
+	tally := newSourceTally()
+	cfg.Callbacks.ReceivedUsefulData = append(cfg.Callbacks.ReceivedUsefulData, tally.record)
+	// Plain read/write file I/O, not memory-mapped. With mmap, every
+	// downloaded page stays mapped into the process (an 8 GB model showed
+	// 3.8 GB RSS), and a file truncated by another process while mapped
+	// crashes the client with SIGBUS instead of returning an error.
+	// Quarantine files are exactly what other local processes might touch.
+	st := storage.NewFileOpts(storage.NewFileClientOpts{
+		ClientBaseDir: opts.Quarantine,
+		DisableMmap:   true,
+	})
+	defer st.Close() // deferred first, so it runs after cl.Close
+	cfg.DefaultStorage = st
 	cl, err := torrent.NewClient(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("start torrent client: %w", err)
@@ -160,7 +187,63 @@ func run(ctx context.Context, opts Options, add func(*torrent.Client) (*torrent.
 	if err != nil {
 		return nil, err
 	}
-	return &Result{Name: t.Name(), Dir: dir, Size: total}, nil
+	return &Result{Name: t.Name(), Dir: dir, Size: total, Sources: tally.sources()}, nil
+}
+
+// sourceTally counts the useful bytes each peer and web seed delivered,
+// chunk by chunk, from the client's ReceivedUsefulData callback.
+type sourceTally struct {
+	mu  sync.Mutex
+	sum map[[2]string]int64
+}
+
+func newSourceTally() *sourceTally { return &sourceTally{sum: map[[2]string]int64{}} }
+
+func (s *sourceTally) record(ev torrent.ReceivedUsefulDataEvent) {
+	if ev.Message == nil {
+		return
+	}
+	var key [2]string
+	switch src := ev.Source.(type) {
+	case *torrent.PeerConn:
+		key = [2]string{"peer", src.RemoteAddr.String()}
+	case *torrent.WebSeed:
+		key = [2]string{"webseed", webSeedHost(src)}
+	default:
+		key = [2]string{"other", fmt.Sprint(src)}
+	}
+	s.mu.Lock()
+	s.sum[key] += int64(len(ev.Message.Piece))
+	s.mu.Unlock()
+}
+
+func (s *sourceTally) sources() []Source {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Source, 0, len(s.sum))
+	for k, b := range s.sum {
+		out = append(out, Source{Kind: k[0], Address: k[1], Bytes: b})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Bytes != out[j].Bytes {
+			return out[i].Bytes > out[j].Bytes
+		}
+		return out[i].Address < out[j].Address
+	})
+	return out
+}
+
+// webSeedHost gets the host from a web seed. The library exposes the URL
+// only through String(), as `webseed "<url>"`.
+func webSeedHost(ws *torrent.WebSeed) string {
+	s := strings.TrimPrefix(ws.String(), "webseed ")
+	if u, err := strconv.Unquote(s); err == nil {
+		s = u
+	}
+	if u, err := url.Parse(s); err == nil && u.Host != "" {
+		return u.Host
+	}
+	return s
 }
 
 func waitForFinalFiles(ctx context.Context, root string, t *torrent.Torrent, poll time.Duration) error {

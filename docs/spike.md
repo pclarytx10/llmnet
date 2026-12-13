@@ -54,7 +54,13 @@ or from the files on disk.
 - [x] Map OpenFace's per-file SHA-256 list onto a model ID. The adapter
       drops `.gitattributes` (as OMS does), and the ID from the signed list
       matches the ID computed from the downloaded files.
-- [ ] Report which source served the bytes (peers or which web seed).
+- [x] Report which source served the bytes, 2026-12-13. `fetch` counts
+      useful bytes per peer and per web seed from the torrent client's
+      per-chunk callback (exact, including peers that disconnect) and
+      returns them as `Sources`, with a percentage summary on stderr. On
+      the Qwen3-4B run, OpenFace's own web seed served essentially all
+      8.06 GB; the one swarm peer sent a few chunks and the Hugging Face
+      web seed none.
 - [x] OpenFace adapter (`internal/openface`): recomputes OpenFace's
       canonical digest, verifies v1 and v2 Ed25519 witness signatures
       against a trust list, and reports the model as mirror-attested.
@@ -91,11 +97,15 @@ or from the files on disk.
 
       The download, not verification, sets the pace: checking costs about
       6% of the fetch time. Follow-ups:
-      - **Memory:** the fetch peaked at 3.9 GB RSS with plain file
-        storage. Find out what holds it (likely web seed or piece
-        buffers) and cap it before Phase 1.
-      - **Sources:** which of the peer and two web seeds served the bytes
-        is not reported yet (the open item above).
+      - **Memory, fixed:** the 3.9 GB peak was not Go memory (the heap
+        peaked at 19 MB and anonymous RSS at 23 MB). It was file-backed
+        pages: the storage memory-maps every downloaded file. Fetch now
+        uses plain read/write I/O (`DisableMmap`); the rerun peaked at
+        50 MB RSS and took 130 s. This also removes a crash: a mapped
+        file that another process truncates kills the client with
+        SIGBUS instead of returning an error.
+      - **Sources, done:** see the item above. The swarm added almost
+        nothing on this model, so web seeds carry today's swarms.
       - **Baseline:** compare with a direct download from the Hugging
         Face web seed to see how much the swarm adds.
 - [x] Sidecar protocol: gRPC, decided 2026-12-13. Over a socket pair passed at launch (no socket file), control messages only (bytes go straight to quarantine), pinned and scanned dependencies. See *Plug-in boundary* in `design.md`.

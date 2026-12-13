@@ -43,6 +43,7 @@ Usage:
 `
 
 func main() {
+	startMemProfile()
 	if len(os.Args) < 2 {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
@@ -169,6 +170,13 @@ func cmdFetch(ctx context.Context, args []string) error {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "downloaded into quarantine; verify before use")
+	for _, s := range res.Sources {
+		pct := 0.0
+		if res.Size > 0 {
+			pct = 100 * float64(s.Bytes) / float64(res.Size)
+		}
+		fmt.Fprintf(os.Stderr, "  %5.1f%%  %-7s %s\n", pct, s.Kind, s.Address)
+	}
 	return printJSON(res)
 }
 

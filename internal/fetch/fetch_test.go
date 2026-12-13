@@ -91,6 +91,12 @@ func TestMagnetFromLocalSeeder(t *testing.T) {
 	if wantID != gotID {
 		t.Fatalf("model ID mismatch after download: %s != %s\nwant %+v\ngot  %+v", gotID, wantID, want, got)
 	}
+
+	// The one seeder served everything.
+	if len(res.Sources) != 1 || res.Sources[0].Kind != "peer" || res.Sources[0].Bytes != res.Size ||
+		!strings.HasPrefix(res.Sources[0].Address, "127.0.0.1:") {
+		t.Errorf("sources = %+v, want the local seeder with %d bytes", res.Sources, res.Size)
+	}
 }
 
 // TestTorrentFileFromLocalSeeder fetches the same way from a .torrent file,
