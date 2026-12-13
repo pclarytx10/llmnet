@@ -26,10 +26,10 @@ Full design: [docs/design.md](docs/design.md), covering the threat model, manife
 
 | Layer | Choice |
 | --- | --- |
-| Transport | QUIC (iroh), BLAKE3 verified streaming, and a BitTorrent v2 (BEP 52) bridge |
-| Content | Content-defined chunks deduplicated across fine-tunes and quantizations. Only safetensors and GGUF files |
+| Transport | Pluggable and untrusted. BitTorrent v2 is built in and joins existing swarms, including OpenFace's. An optional Rust sidecar (iroh QUIC, BLAKE3) adds post-quantum encryption, chunk dedupe and Tor |
+| Content | Only safetensors and GGUF files. Whole-file dedupe on BitTorrent, chunk-level dedupe on the native back end |
 | Signing | [OpenSSF Model Signing](https://github.com/sigstore/model-transparency) bundles (Sigstore keyless or key-based), plus a signed in-toto attestation for license, provenance and transport hints |
-| Crypto | TLS 1.3 with X25519 + ML-KEM-768 key exchange |
+| Crypto | TLS 1.3 with X25519 + ML-KEM-768 key exchange wherever llmnet controls the link. Integrity never depends on the link |
 | Anonymity | Three modes: standard, private download, and full onion (seeders also hidden). Tor runs through Arti |
 | Registry | Sigstore Rekor for keyless signatures, plus an append-only llmnet log with witnesses for everything else. No blockchain |
 | Trust | Signed trust lists and block lists that each user subscribes to |
@@ -37,11 +37,13 @@ Full design: [docs/design.md](docs/design.md), covering the threat model, manife
 | Safety | Downloads go to quarantine, are hash- and signature-checked, run through sandboxed format parsers, and then become read-only |
 
 ```
-Coding agent ──► MCP server ──► Local daemon ──► Peers / DHT / web seeds
-                                  │  resolver + policy ──► transparency logs, trust lists
-                                  │  transport (QUIC, optional Tor)
+Coding agent ──► MCP server ──► llmnet core (Go)
+                                  │  resolver + policy ──► Rekor, llmnet logs, trust lists
+                                  │  fetch broker ──► BitTorrent v2 (built in) ──► swarms, incl. OpenFace
+                                  │               ├─► native sidecar (Rust, optional) ──► iroh peers, Tor
+                                  │               └─► HTTPS web seeds
                                   │  install pipeline (quarantine, verify, sandbox)
-                                  └► chunk store ──► llama.cpp / vLLM / Ollama
+                                  └► model store ──► llama.cpp / vLLM / Ollama
                      human approval ◄┘
 ```
 
@@ -51,10 +53,10 @@ Coding agent ──► MCP server ──► Local daemon ──► Peers / DHT /
 
 ## Roadmap
 
-1. **Phase 0, Spike.** Compare iroh and libtorrent throughput, measure deduplication on real model families, and draft manifest v0. *Gate: pick the transport.*
-2. **Phase 1, Swarm.** Daemon and CLI, signed manifests, verified chunk swarm, web seeds and the BitTorrent bridge. *Gate: dedupe and speed targets met.*
-3. **Phase 2, Trust.** Transparency log, trust lists, MCP server and install pipeline. *Gate: external security review.*
-4. **Phase 3, Anonymity.** Arti transport, private download mode, opt-in onion seeding. *Then: 1.0.*
+1. **Phase 0, Spike.** Interoperate with OpenFace swarms, verify OMS signatures in Go, and build the skeleton of the core and MCP server. *Gate: a signed model installs from an OpenFace swarm.*
+2. **Phase 1, Agent MVP.** MCP server, install pipeline, BitTorrent v2 and web seeds, and a static default trust list. *Gate: external security review.*
+3. **Phase 2, Trust.** llmnet log and witnesses, trust and block lists, Rekor checks, and publisher tools. *Gate: two independent log operators.*
+4. **Phase 3, Native.** The Rust sidecar (iroh), chunk dedupe, Tor modes and an external audit. *Then 1.0.*
 
 ## Related projects
 
@@ -73,7 +75,8 @@ Hashes and signatures prove *who* published a model and that the bytes weren't c
 
 ## Stack (planned)
 
-Rust: tokio, iroh, rustls, arti-client, blake3, RustCrypto ML-KEM and ML-DSA, and `rmcp` for the MCP server.
+- **Go core:** anacrolix/torrent, sigstore-go, in-toto-golang and the official MCP Go SDK.
+- **Rust sidecar (optional transport):** iroh, arti-client and blake3, connected to the core over gRPC.
 
 ## License
 
