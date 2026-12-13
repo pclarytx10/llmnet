@@ -528,8 +528,8 @@ Each gate is a go or no-go review.
 
 | Phase | Scope | Gate | What takes longest |
 | --- | --- | --- | --- |
-| **0 · Spike** (in progress) | Interoperate with OpenFace swarms, verify OMS signatures in Go, and build the skeleton of the core and MCP server | A signed model installs from an OpenFace swarm | Getting sigstore-go to verify real OMS bundles, and joining an OpenFace swarm |
-| **1 · Agent MVP** | MCP server, install pipeline, BitTorrent v2 and web seeds, a static default trust list, and the mirror-attested tier | External security review | Sandboxing and approval prompts across platforms, testing against real multi-GB swarms, and waiting for the external reviewer |
+| **0 · Spike** (done) | Interoperate with OpenFace swarms, verify OMS signatures in Go, and build the skeleton of the core and MCP server | A signed model installs from an OpenFace swarm | Getting sigstore-go to verify real OMS bundles, and joining an OpenFace swarm |
+| **1 · Agent MVP** (planning) | MCP server, install pipeline, BitTorrent v2 and web seeds, a static default trust list, and the mirror-attested tier | External security review | Sandboxing and approval prompts across platforms, testing against real multi-GB swarms, and waiting for the external reviewer |
 | **2 · Trust** | llmnet log and witnesses, trust and block lists, Rekor checks, and publisher tools | Two independent log operators | Running logs, witnesses and gossip, and finding a second log operator |
 | **3 · Native** | The Rust sidecar (iroh), chunk dedupe, Tor modes and an external audit | 1.0 release | Integrating iroh and Arti, the sidecar contract, and testing over Tor |
 

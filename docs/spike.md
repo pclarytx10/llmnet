@@ -1,6 +1,7 @@
 # Phase 0 spike
 
-Status: in progress · December 2026
+Status: done · December 2026. Gate A passed with a demo publisher key
+(see the checklist). Next: [Phase 1 plan](spike-phase1.md).
 
 Phase 0 proves the riskiest assumptions before the MVP: that a Go core can
 verify OpenSSF Model Signing (OMS) bundles, and that it can fetch the same

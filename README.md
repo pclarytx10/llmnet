@@ -1,6 +1,6 @@
 # llmnet
 
-> Working name. Status: design phase, no code yet.
+> Working name. Status: Phase 0 spike done; Phase 1 (agent MVP) in planning.
 
 An open-source peer-to-peer network for open-weight LLMs. It uses BitTorrent-style swarming and post-quantum encryption, and Tor-based anonymity is optional. A signed transparency log records who published each model. An MCP server lets coding agents search for, verify and, with a person's approval, install models.
 
@@ -53,7 +53,9 @@ Coding agent ──► MCP server ──► llmnet core (Go)
 
 ## Status
 
-Phase 0 spike in progress. The Go core can compute model IDs, verify key-signed OpenSSF Model Signing bundles, fetch a torrent into quarantine, and serve two read-only MCP tools. See [docs/spike.md](docs/spike.md).
+Phase 0 spike done (Gate A passed with a demo publisher key). The Go core computes model IDs; verifies OpenSSF Model Signing bundles, key-based and keyless (Sigstore); verifies OpenFace witness attestations; fetches from BitTorrent swarms and web seeds into quarantine; and installs into a read-only store after re-checking every file. Its MCP server offers read-only tools. See [docs/spike.md](docs/spike.md).
+
+Phase 1, the agent MVP, is in planning: see [docs/spike-phase1.md](docs/spike-phase1.md).
 
 ```bash
 go build ./cmd/llmnet && ./llmnet modelid path/to/model
@@ -63,8 +65,8 @@ go build ./cmd/llmnet && ./llmnet modelid path/to/model
 
 | Phase | Scope | Gate | What takes longest |
 | --- | --- | --- | --- |
-| **0 · Spike** (in progress) | Interoperate with OpenFace swarms, verify OMS signatures in Go, and build the skeleton of the core and MCP server | A signed model installs from an OpenFace swarm | Getting sigstore-go to verify real OMS bundles, and joining an OpenFace swarm |
-| **1 · Agent MVP** | MCP server, install pipeline, BitTorrent v2 and web seeds, a static default trust list, and the mirror-attested tier | External security review | Sandboxing and approval prompts across platforms, testing against real multi-GB swarms, and waiting for the external reviewer |
+| **0 · Spike** (done) | Interoperate with OpenFace swarms, verify OMS signatures in Go, and build the skeleton of the core and MCP server | A signed model installs from an OpenFace swarm | Getting sigstore-go to verify real OMS bundles, and joining an OpenFace swarm |
+| **1 · Agent MVP** (planning) | MCP server, install pipeline, BitTorrent v2 and web seeds, a static default trust list, and the mirror-attested tier | External security review | Sandboxing and approval prompts across platforms, testing against real multi-GB swarms, and waiting for the external reviewer |
 | **2 · Trust** | llmnet log and witnesses, trust and block lists, Rekor checks, and publisher tools | Two independent log operators | Running logs, witnesses and gossip, and finding a second log operator |
 | **3 · Native** | The Rust sidecar (iroh), chunk dedupe, Tor modes and an external audit | 1.0 release | Integrating iroh and Arti, the sidecar contract, and testing over Tor |
 
