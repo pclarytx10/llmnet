@@ -92,3 +92,65 @@ func TestMagnetFromLocalSeeder(t *testing.T) {
 		t.Fatalf("model ID mismatch after download: %s != %s\nwant %+v\ngot  %+v", gotID, wantID, want, got)
 	}
 }
+
+// TestTorrentFileFromLocalSeeder fetches the same way from a .torrent file,
+// which carries the file list, so no metadata exchange is needed.
+func TestTorrentFileFromLocalSeeder(t *testing.T) {
+	src := t.TempDir()
+	model := filepath.Join(src, "tiny-model")
+	os.MkdirAll(model, 0o755)
+	os.WriteFile(filepath.Join(model, "model.safetensors"), make([]byte, 1<<20), 0o644)
+
+	info := metainfo.Info{PieceLength: 256 << 10}
+	if err := info.BuildFromFilePath(model); err != nil {
+		t.Fatal(err)
+	}
+	infoBytes, _ := bencode.Marshal(info)
+	mi := &metainfo.MetaInfo{InfoBytes: infoBytes, UrlList: []string{"https://webseed.example/x/"}}
+	tf := filepath.Join(t.TempDir(), "m.torrent")
+	f, _ := os.Create(tf)
+	if err := mi.Write(f); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+
+	if hosts, err := WebSeedHosts(tf); err != nil || len(hosts) != 1 || hosts[0] != "webseed.example" {
+		t.Fatalf("web seed hosts %v %v", hosts, err)
+	}
+
+	cfg := torrent.NewDefaultClientConfig()
+	cfg.DataDir = src
+	cfg.Seed = true
+	cfg.NoDHT = true
+	cfg.DisableTrackers = true
+	cfg.DisableWebseeds = true
+	cfg.ListenPort = 0
+	seeder, err := torrent.NewClient(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer seeder.Close()
+	st, _ := seeder.AddTorrent(mi)
+	<-st.GotInfo()
+	st.VerifyData()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	res, err := TorrentFile(ctx, tf, Options{
+		Quarantine: t.TempDir(),
+		NoUpload:   true,
+		Offline:    true,
+		Peers:      []string{fmt.Sprintf("127.0.0.1:%d", seeder.LocalPort())},
+		Poll:       50 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := modelid.HashDir(model, nil)
+	got, _ := modelid.HashDir(res.Dir, nil)
+	wantID, _ := modelid.ID(want)
+	gotID, _ := modelid.ID(got)
+	if wantID != gotID {
+		t.Fatalf("mismatch: %+v vs %+v", got, want)
+	}
+}

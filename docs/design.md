@@ -194,6 +194,23 @@ llmnet doesn't depend on any single transport. The core asks a back end for file
 - Models are assembled into normal files (safetensors, GGUF) by reflink or hard link, so inference tools read ordinary files.
 - Seeding is opt-in, within disk and bandwidth limits the user sets.
 
+### Detecting network interference
+
+ISPs, routers, security software and corporate proxies sometimes block or intercept the hosts a client depends on: catalogs, web seeds, Sigstore and logs. Without a check, the user sees only an opaque TLS error or a stalled download. The client checks these hosts and says plainly when it is being blocked, what kind of block it is, and what to do about it.
+
+| Status | What the client sees | Typical cause |
+| --- | --- | --- |
+| `block_page` | The HTTPS port answers in plain HTTP, usually with a redirect to a warning page | An ISP "safe browsing" filter, such as Xfinity Advanced Security |
+| `tls_intercepted` | TLS completes, but the certificate isn't valid for the host | A filtering proxy, antivirus or corporate firewall that substitutes its own certificate |
+| `dns_blocked` | A public host resolves to 0.0.0.0, loopback or a private address | A DNS filter or sinkhole |
+| `unreachable` | DNS failure, refused or reset connection, or timeout | The host is down, or a block the client can't identify |
+
+- **When it runs:** before a fetch, on the magnet link's web seed hosts; on demand with `llmnet netcheck`; and for agents through the `check_network` MCP tool.
+- **Not a security control.** Every file is still verified against its signature bundle, so interception can slow or stop a download but can't change what gets installed.
+- **Block pages are untrusted.** Only the redirect's host and path are reported, with the query string removed (it can carry tokens). Page content never reaches the agent.
+- **Advice.** Known filters get specific advice. For example, Xfinity lets the account holder allow a site for an hour at a time in the Xfinity app. Unknown filters get generic advice.
+- **What the client does next.** It carries on with BitTorrent peers when web seeds are blocked, and tells the user the download may be slow if the swarm is thin. In the anonymous modes, catalog and web seed traffic goes over Tor, so a local filter can't see or block it.
+
 ## Cryptography
 
 Every primitive is a current standard. Key exchange is post-quantum hybrid from day one. Publisher signatures use the OpenSSF Model Signing standard so that existing tools can verify them. That standard has no post-quantum algorithm yet, and we accept the gap for now in exchange for interoperability. Signatures and key exchange are versioned, so algorithms can be swapped later.
@@ -392,6 +409,7 @@ A *model ID* is the SHA-256 of a model's canonical file list (see Model manifest
 | `list_installed` | none | Installed models with paths and model IDs | None |
 | `get_model_path` | model ID | Local path plus suggested settings for llama.cpp, vLLM or Ollama | None |
 | `remove_model` | model ID | Confirmation | Deletes after the user confirms |
+| `check_network` | optional host list | Per host: `ok`, `block_page`, `tls_intercepted`, `dns_blocked` or `unreachable`, with advice for the user | None |
 
 ### Agent-safety rules
 

@@ -17,8 +17,9 @@ OpenFace swarm, end to end.
 | Model ID | `internal/modelid` | Done. Hashes a directory, rejects symlinks and path tricks |
 | OMS verification (key-based) | `internal/oms` | Done for ECDSA P-256/384/521 and Ed25519 keys, standard library only. Checks the DSSE signature, statement and predicate types, then requires the files on disk to match the signed list exactly |
 | BitTorrent back end | `internal/fetch` | Downloads a magnet link into a quarantine directory with anacrolix/torrent. Tested against a local seeder |
-| MCP server | `internal/mcpserver` | Stdio server with the read-only `model_id` and `verify_model` tools |
-| CLI | `cmd/llmnet` | `modelid`, `verify`, `fetch`, `mcp`, `version` |
+| MCP server | `internal/mcpserver` | Stdio server with the read-only `model_id`, `verify_model` and `check_network` tools |
+| Network check | `internal/netcheck` | Detects block pages, TLS interception, DNS sinkholes and unreachable hosts, with advice for known filters (Xfinity). Runs before each fetch, as `llmnet netcheck`, and as the `check_network` MCP tool |
+| CLI | `cmd/llmnet` | `modelid`, `verify`, `fetch`, `netcheck`, `mcp`, `version` |
 
 ## Model ID
 

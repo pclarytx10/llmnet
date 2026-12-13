@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -15,6 +16,7 @@ import (
 	"github.com/pclarytx10/llmnet/internal/fetch"
 	"github.com/pclarytx10/llmnet/internal/mcpserver"
 	"github.com/pclarytx10/llmnet/internal/modelid"
+	"github.com/pclarytx10/llmnet/internal/netcheck"
 )
 
 const version = "0.0.0-spike"
@@ -24,7 +26,8 @@ const usage = `llmnet (Phase 0 spike)
 Usage:
   llmnet modelid <dir>
   llmnet verify --bundle model.sig --key key.pub <dir>
-  llmnet fetch [--quarantine DIR] [--timeout 30m] <magnet>
+  llmnet fetch [--quarantine DIR] [--timeout 30m] [--no-netcheck] <magnet | file.torrent>
+  llmnet netcheck [host...]   detect blocking or interception of hosts
   llmnet mcp            run the MCP server on stdio
   llmnet version
 `
@@ -44,6 +47,8 @@ func main() {
 		err = cmdVerify(os.Args[2:])
 	case "fetch":
 		err = cmdFetch(ctx, os.Args[2:])
+	case "netcheck":
+		err = cmdNetcheck(ctx, os.Args[2:])
 	case "mcp":
 		mcpserver.Version = version
 		err = mcpserver.New().Run(ctx, &mcp.StdioTransport{})
@@ -105,23 +110,80 @@ func cmdFetch(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("fetch", flag.ExitOnError)
 	q := fs.String("quarantine", "quarantine", "download directory")
 	timeout := fs.Duration("timeout", 30*time.Minute, "give up after this long")
+	noCheck := fs.Bool("no-netcheck", false, "skip the check for blocked web seeds")
 	fs.Parse(args)
 	if fs.NArg() != 1 {
-		return fmt.Errorf("usage: llmnet fetch [--quarantine DIR] <magnet>")
+		return fmt.Errorf("usage: llmnet fetch [--quarantine DIR] <magnet | file.torrent>")
+	}
+	src := fs.Arg(0)
+	isMagnet := strings.HasPrefix(src, "magnet:")
+	if !*noCheck {
+		var hosts []string
+		if isMagnet {
+			hosts = netcheck.MagnetWebSeedHosts(src)
+		} else if h, err := fetch.WebSeedHosts(src); err == nil {
+			hosts = h
+		}
+		if len(hosts) > 0 {
+			warnBlocked(netcheck.CheckAll(ctx, hosts, netcheck.Options{}), "web seed")
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, *timeout)
 	defer cancel()
-	res, err := fetch.Magnet(ctx, fs.Arg(0), fetch.Options{
+	fo := fetch.Options{
 		Quarantine: *q,
 		NoUpload:   true,
 		Progress: func(done, total int64) {
 			fmt.Fprintf(os.Stderr, "\r%d / %d bytes", done, total)
 		},
-	})
+	}
+	var res *fetch.Result
+	var err error
+	if isMagnet {
+		res, err = fetch.Magnet(ctx, src, fo)
+	} else {
+		res, err = fetch.TorrentFile(ctx, src, fo)
+	}
 	fmt.Fprintln(os.Stderr)
 	if err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "downloaded into quarantine; verify before use")
 	return printJSON(res)
+}
+
+// warnBlocked prints a notice for every blocked host and reports whether
+// any were blocked.
+func warnBlocked(results []netcheck.Result, role string) bool {
+	blocked := false
+	for _, r := range results {
+		if !r.Status.Blocked() {
+			continue
+		}
+		blocked = true
+		fmt.Fprintf(os.Stderr, "warning: %s %s is %s: %s\n", role, r.Host, r.Status, r.Detail)
+		if r.Hint != "" {
+			fmt.Fprintf(os.Stderr, "         %s\n", r.Hint)
+		}
+	}
+	if blocked && role == "web seed" {
+		fmt.Fprintln(os.Stderr, "         Continuing with BitTorrent peers; the download may be slow or stall if the swarm is thin.")
+	}
+	return blocked
+}
+
+func cmdNetcheck(ctx context.Context, args []string) error {
+	hosts := args
+	if len(hosts) == 0 {
+		hosts = netcheck.DefaultHosts
+	}
+	results := netcheck.CheckAll(ctx, hosts, netcheck.Options{})
+	blocked := warnBlocked(results, "host")
+	if err := printJSON(results); err != nil {
+		return err
+	}
+	if blocked {
+		os.Exit(4)
+	}
+	return nil
 }

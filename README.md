@@ -49,7 +49,7 @@ Coding agent ──► MCP server ──► llmnet core (Go)
 
 ## MCP tools (planned)
 
-`search_models` · `inspect_model` · `check_fit` · `install_model` · `install_status` · `verify_model` · `list_installed` · `get_model_path` · `remove_model`
+`search_models` · `inspect_model` · `check_fit` · `install_model` · `install_status` · `verify_model` · `list_installed` · `get_model_path` · `remove_model` · `check_network`
 
 ## Status
 
