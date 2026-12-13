@@ -17,10 +17,11 @@ OpenFace swarm, end to end.
 | Model ID | `internal/modelid` | Done. Hashes a directory, rejects symlinks and path tricks |
 | OMS verification (key-based) | `internal/oms` | Done for ECDSA P-256/384/521 and Ed25519 keys, standard library only. Checks the DSSE signature, statement and predicate types, then requires the files on disk to match the signed list exactly |
 | BitTorrent back end | `internal/fetch` | Downloads a magnet link into a quarantine directory with anacrolix/torrent. Tested against a local seeder |
-| MCP server | `internal/mcpserver` | Stdio server with the read-only `model_id`, `verify_model`, `verify_openface_model` and `check_network` tools |
+| MCP server | `internal/mcpserver` | Stdio server with the read-only `model_id`, `verify_model`, `verify_openface_model`, `list_installed`, `get_model_path` and `check_network` tools. No install tool until the approval prompt exists |
 | Network check | `internal/netcheck` | Detects block pages, TLS interception, DNS sinkholes and unreachable hosts, with advice for known filters (Xfinity). Runs before each fetch, as `llmnet netcheck`, and as the `check_network` MCP tool |
 | OpenFace adapter | `internal/openface` | Verifies OpenFace witness signatures and maps the signed file list to a model ID at the mirror-attested tier |
-| CLI | `cmd/llmnet` | `modelid`, `verify`, `verify-openface`, `fetch`, `netcheck`, `mcp`, `version` |
+| Store | `internal/store` | Install step: staging re-hash, format allowlist, safetensors/GGUF header checks, read-only store, receipts |
+| CLI | `cmd/llmnet` | `modelid`, `verify`, `verify-openface`, `fetch`, `install`, `list`, `path`, `netcheck`, `mcp`, `version` |
 
 ## Model ID
 
@@ -55,7 +56,16 @@ or from the files on disk.
       one-byte change to any file fails it. OpenFace's live manifests carry
       only v1 signatures, so the witness name is unsigned: llmnet shows the
       name from the user's trust list instead.
-- [ ] End-to-end demo: magnet → quarantine → OMS verify → read-only store.
+- [x] End-to-end install (`internal/store`), 2026-12-13 in the sandbox:
+      `.torrent` → quarantine → OpenFace witness check → re-hash in a
+      private staging directory → format allowlist and safetensors header
+      check → read-only `models/<model ID>` with a receipt. The model
+      installed as mirror-attested; `path --verify` and the
+      `get_model_path` MCP tool re-check it on use.
+- [ ] Gate A as written needs a **publisher-signed** (OMS) model from an
+      OpenFace swarm. No lab publishes OMS signatures for a model in
+      OpenFace's catalog yet, so this needs a publisher to sign one, or
+      a model we sign ourselves to prove the path.
 - [ ] Throughput numbers on a multi-GB model.
 - [ ] Decide the sidecar protocol (gRPC or framed stdio) for Phase 3.
 
@@ -66,6 +76,9 @@ go build ./cmd/llmnet
 ./llmnet modelid path/to/model
 ./llmnet verify --bundle model.sig --key key.pub path/to/model
 ./llmnet verify-openface --manifest manifest.json path/to/model
+./llmnet install --openface-manifest manifest.json quarantine/<name>
+./llmnet list
+./llmnet path --verify <model-id>
 ./llmnet fetch --quarantine ./quarantine 'magnet:?xt=urn:btih:...'
 ```
 
