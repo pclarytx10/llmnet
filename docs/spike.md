@@ -21,7 +21,7 @@ OpenFace swarm, end to end.
 | Network check | `internal/netcheck` | Detects block pages, TLS interception, DNS sinkholes and unreachable hosts, with advice for known filters (Xfinity). Runs before each fetch, as `llmnet netcheck`, and as the `check_network` MCP tool |
 | OpenFace adapter | `internal/openface` | Verifies OpenFace witness signatures and maps the signed file list to a model ID at the mirror-attested tier |
 | Store | `internal/store` | Install step: staging re-hash, format allowlist, safetensors/GGUF header checks, read-only store, receipts |
-| CLI | `cmd/llmnet` | `modelid`, `verify`, `verify-openface`, `fetch`, `install`, `list`, `path`, `netcheck`, `mcp`, `version` |
+| CLI | `cmd/llmnet` | `modelid`, `verify`, `verify-openface`, `fetch`, `install`, `attest`, `list`, `path`, `netcheck`, `mcp`, `version` |
 
 ## Model ID
 
@@ -62,10 +62,16 @@ or from the files on disk.
       check → read-only `models/<model ID>` with a receipt. The model
       installed as mirror-attested; `path --verify` and the
       `get_model_path` MCP tool re-check it on use.
-- [ ] Gate A as written needs a **publisher-signed** (OMS) model from an
-      OpenFace swarm. No lab publishes OMS signatures for a model in
-      OpenFace's catalog yet, so this needs a publisher to sign one, or
-      a model we sign ourselves to prove the path.
+- [x] **Gate A demo** (`scripts/gate-a-demo.sh`), 2026-12-13 in the sandbox.
+      No lab publishes OMS signatures for a model in OpenFace's catalog
+      yet, so the script plays the publisher with a throwaway demo key:
+      it signs the exact files of an OpenFace torrent with the official
+      `model_signing` 1.1.1 tool and deletes the key. The client then
+      downloads the files fresh from the OpenFace swarm, verifies the OMS
+      bundle, and installs them as `publisher_signed`. A second store
+      installs the same files as `mirror_attested` first; `llmnet attest`
+      then upgrades it to `publisher_signed` with no new download. A real
+      publisher signature is still an outreach task.
 - [ ] Throughput numbers on a multi-GB model.
 - [ ] Decide the sidecar protocol (gRPC or framed stdio) for Phase 3.
 
@@ -77,6 +83,7 @@ go build ./cmd/llmnet
 ./llmnet verify --bundle model.sig --key key.pub path/to/model
 ./llmnet verify-openface --manifest manifest.json path/to/model
 ./llmnet install --openface-manifest manifest.json quarantine/<name>
+./llmnet attest --bundle model.sig --key key.pub   # move an installed model up a tier
 ./llmnet list
 ./llmnet path --verify <model-id>
 ./llmnet fetch --quarantine ./quarantine 'magnet:?xt=urn:btih:...'
