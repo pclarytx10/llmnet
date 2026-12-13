@@ -1,6 +1,6 @@
 # Phase 1 plan: Agent MVP
 
-Status: **planning**, started 2026-12-13. Phase 0 is done: see
+Status: **planning**, started 2026-12-13. Decisions D1–D6 made 2026-12-13. Phase 0 is done: see
 [spike.md](spike.md).
 
 **Goal.** A coding agent finds a model, asks to install it, and a person
@@ -70,28 +70,78 @@ These block the work streams below. Each needs a short write-up in
         mode does and doesn't protect against.
       - Moving from standard to higher security migrates the store and
         re-verifies every model; going back is a documented manual step.
-- [ ] **D2 · Approval mechanism per platform.** It must need a person and
-      must not be answerable from the agent's shell or MCP. Candidates:
-      polkit with a desktop agent on Linux; an `osascript` dialog or a
-      small signed helper app on macOS; a terminal-only fallback that asks
-      for a one-time code shown in the prompt. Decide what counts as good
-      enough for the MVP.
-- [ ] **D3 · Platforms for the MVP.** Recommendation: Linux and macOS.
-      Windows (AppContainer sandbox, toast prompts) moves to Phase 2.
-- [ ] **D4 · Trust list format and signing.** A DSSE-signed JSON document
-      with publisher identities (keyless identity + issuer, or key),
-      witnesses (name + key), a license allowlist and blocked model IDs.
-      Decide who holds the signing key and how it is stored (hardware
-      key, keyless from a release workflow).
-- [ ] **D5 · Where search results come from.** OpenFace's catalog API as
-      an untrusted index, with every result verified before it is shown
-      with a tier; Hugging Face metadata as a second index; or both.
-- [ ] **D6 · Daemon ↔ CLI/MCP protocol.** gRPC over a Unix socket owned by
-      the daemon user, with the caller identified by peer credentials, so
-      the daemon knows which requests come from an agent. This is a
-      different link from the sidecar's (the sidecar gets a socket pair at
-      launch; the MCP server is started by the agent, so it has to
-      connect).
+- [x] **D2 · Approval mechanism per platform.** Decided 2026-12-13.
+      - **Standard mode:** a desktop notification and details window,
+        approved with its button or `llmnet approve <job>`. It only has to
+        be outside MCP; a shell agent could answer it, which is this
+        mode's documented limit.
+      - **Higher-security mode:** approving needs the user's password or
+        fingerprint, never just a click (macOS terminals with
+        Accessibility permission can click dialogs; X11 lets any user
+        process send keystrokes).
+        - Linux: polkit action `org.llmnet.approve`, authentication
+          required every time (no `_keep`).
+        - macOS: Authorization Services with a custom right that requires
+          the session owner to authenticate (password or Touch ID). The
+          system draws the dialog and hands the result to the daemon.
+          Spike this first (about a day) to confirm the daemon can verify
+          it.
+        - No desktop (SSH, headless): `sudo llmnet approve <job>`.
+      - **Both modes:** the details window shows a short code (for
+        example `K7-QX`) that the authentication prompt repeats, so the
+        person knows which request they approve. Approvals expire after
+        10 minutes and are bound to one job and one model ID.
+- [x] **D3 · Platforms for the MVP.** Decided 2026-12-13: Linux and macOS,
+      amd64 and arm64. Test on current Ubuntu LTS, Debian stable and
+      Fedora, and macOS 14+. Windows (AppContainer sandbox, toast prompts)
+      moves to Phase 2. Risk noted: macOS `sandbox-exec` is deprecated
+      but still works (Chrome uses it); fine for the MVP parser sandbox.
+- [x] **D4 · Trust list format and signing.** Decided 2026-12-13.
+      - **Format:** a JSON document signed as a Sigstore bundle (DSSE +
+        in-toto statement), with its own predicate type so it can't pass
+        as a model signature. Fields: a version that only goes up, an
+        expiry (90 days) to catch stale or replayed lists, publishers
+        (keyless identity + issuer, or key), witnesses (name + key, such
+        as OpenFace's), a license allowlist and blocked model IDs.
+      - **Signing:** keyless from a GitHub Actions workflow in a separate
+        `llmnet-trust` repo with protected branches and required review.
+        The client pins that workflow identity in the binary. Each
+        signing lands in Rekor, so changes are public.
+      - **Emergency key:** one offline hardware key, also pinned, used
+        only to replace a compromised workflow identity or push an urgent
+        block.
+      - **Deferred to Phase 2:** a TUF repository for key rotation and
+        rollback protection, once block lists and several lists exist.
+- [x] **D5 · Where search results come from.** Decided 2026-12-13.
+      - OpenFace's catalog is the index: the only one whose entries come
+        with torrents, web seeds and witness signatures. Hugging Face
+        metadata can enrich it later.
+      - The client downloads the whole catalog dump (about 580 KB in
+        December 2026) and searches locally: queries never leave the
+        machine, and search works offline.
+      - The catalog is untrusted. Tiers come only from checking manifest
+        signatures locally; results show `unverified` until checked, and
+        the top results are checked on demand. Models with pickle or code
+        files are hidden unless asked for.
+      - **Design change:** agents may see and request `mirror_attested`
+        models, with a person's approval every time. Automatic installs
+        (no prompt) still require `publisher_signed`. Reason: no catalog
+        model is publisher-signed yet, so the old default would show
+        agents nothing.
+- [x] **D6 · Daemon ↔ CLI/MCP protocol.** Decided 2026-12-13.
+      - gRPC over a Unix socket, the same stack and pinning rules as the
+        sidecar. API package `llmnet.daemon.v1`; `install_status`
+        streams progress.
+      - Socket: in standard mode a private per-user directory
+        (`$XDG_RUNTIME_DIR/llmnet/` on Linux, Application Support on
+        macOS); in higher-security mode `/run/llmnet/daemon.sock`, with
+        allowed users checked from peer credentials.
+      - **Every caller is treated as possibly an agent.** The daemon
+        can't reliably tell an agent from a person, so it doesn't try:
+        anything that matters (an install outside policy, a policy or
+        trust change, a removal) needs an approval whoever asks. The
+        caller's uid and process name go in the audit log as labels, never
+        as authorization. The CLI and MCP behave the same.
 
 ## Work streams
 
@@ -113,6 +163,7 @@ These block the work streams below. Each needs a short write-up in
 
 ### 2. Approval and policy
 
+- [ ] Spike: macOS Authorization Services approval the daemon can verify.
 - [ ] Approval prompt per platform (D2). Shows name, tier, signer or
       witness, trust path, upstream commit, size, license, and for
       mirror-attested models what the witness did and did not check.
@@ -222,7 +273,8 @@ These block the work streams below. Each needs a short write-up in
 
 ## Suggested order
 
-1. **Decisions D2–D6** (D1 is decided). Everything else depends on D2.
+1. **Decisions** are all made (D1–D6). First, spike the macOS
+   Authorization Services approval (D2), since the safety core depends on it.
 2. **Daemon, approval and policy** (streams 1–2). This is the safety core;
    build it before anything that lets an agent ask for an install.
 3. **Trust list** (3), then **search and MCP tools** (4–5): the first

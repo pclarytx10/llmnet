@@ -312,8 +312,10 @@ Every model is placed in one of three tiers, and every search result, approval p
 
 - A trust list is a signed document listing publisher keys, with optional notes such as "official upstream" or "community quantizer". It can also list specific manifests to block.
 - Users subscribe to one or more lists. The client ships with a default list kept by project maintainers. It covers upstream labs with verified bindings and a few well-known quantizers.
-- Install policies set a minimum trust tier: `publisher_signed` (the default for agents), `mirror_attested`, or `any` (humans only).
+- Install policies set a minimum trust tier: `publisher_signed`, `mirror_attested` (the default for agents, with a person's approval every time), or `any` (humans only). Automatic installs, which skip the prompt, always need `publisher_signed`.
 - Lists are themselves logged, so changes to them are public.
+- **Format.** A JSON document signed as a Sigstore bundle (DSSE + in-toto statement) with its own predicate type, so it can't pass as a model signature. It carries a version that only goes up, an expiry (90 days) that catches stale or replayed lists, publishers (keyless identity and issuer, or a key), witnesses (name and key), a license allowlist and blocked model IDs.
+- **Signing the default list.** Keyless, from a GitHub Actions workflow in a separate `llmnet-trust` repository with protected branches and required review. The client pins that workflow identity, and each signing is logged in Rekor. One offline hardware key, also pinned, is kept only to replace a compromised workflow identity or push an urgent block. A TUF repository for key rotation and rollback protection comes in Phase 2.
 
 ## Model manifest format
 
@@ -403,7 +405,7 @@ A *model ID* is the SHA-256 of a model's canonical file list (see Model manifest
 
 | Tool | Inputs | Returns | Side effects |
 | --- | --- | --- | --- |
-| `search_models` | query, filters: architecture, max parameters, max size GB, format, quantization, license, task, `min_tier` (default from policy: `publisher_signed`) | List of model summaries: name, version, publisher, trust tier, size, format, license, model ID | None |
+| `search_models` | query, filters: architecture, max parameters, max size GB, format, quantization, license, task, `min_tier` (default from policy: `mirror_attested`) | List of model summaries: name, version, publisher, trust tier, size, format, license, model ID | None |
 | `inspect_model` | name or model ID | Full manifest fields, trust path, log inclusion status, provenance chain, peer and seeder count, estimated download time | None |
 | `check_fit` | model ID, optional target device | Whether it fits in local VRAM and RAM at its quantization, and the disk space needed | None (reads hardware info) |
 | `install_model` | model ID, destination (default: managed store), `dry_run` | A job ID, plus the confirmation prompt shown to the user | Downloads after the user confirms |
@@ -419,9 +421,20 @@ A *model ID* is the SHA-256 of a model's canonical file list (see Model manifest
 1. **No free text from publishers goes into tool results.** Model cards are summarized into fixed fields such as license, intended use and languages, and stay readable only through the human UI. A `card_url` field lets a person open it.
 2. **Fields that might contain text are fenced.** Names and descriptions are length-limited, stripped of control characters, and marked as `untrusted_text` in the schema.
 3. **Every install is confirmed by a person**, outside the agent. The confirmation shows the name, trust tier, publisher or witness, trust path, size and license, through the OS notification system or the client UI. It is never a tool result the agent can answer.
+    - In standard mode, a desktop window or `llmnet approve <job>` approves. In higher-security mode, approving needs the user's password or fingerprint: polkit on Linux, Authorization Services on macOS, or `sudo llmnet approve <job>` without a desktop. A click alone is never enough there, since user processes can click dialogs or send keystrokes.
+    - The details window shows a short code that the authentication prompt repeats. Approvals expire after 10 minutes and cover one job and one model ID.
+    - The daemon treats every caller as possibly an agent. It can't reliably tell an agent from a person, so it doesn't try: installs outside policy, policy and trust changes, and removals need an approval whoever asks.
 4. **Policy file.** `~/.config/llmnet/policy.toml` can allow automatic installs only from specific trust lists, below a size limit and under specific licenses. Agents can't edit it through MCP. In higher-security mode it is `/etc/llmnet/policy.toml`, owned by the `llmnet` user, so agents can't edit it from a shell either.
 5. **Never runs code.** No tool runs a script, sets up a Python environment, or follows `trust_remote_code`.
-6. **Rate limits and audit log.** Every MCP call is logged locally with the requesting client's name.
+6. **Rate limits and audit log.** Every MCP call is logged locally with the requesting client's name. The caller's uid and process name are labels for the log, never authorization.
+
+### Search index
+
+Search runs on the user's machine. The client downloads OpenFace's whole catalog dump (about 580 KB in December 2026) and searches it locally, so queries never leave the machine and search works offline. The catalog is untrusted: a result shows `unverified` until its manifest's signatures are checked locally, and the top results are checked on demand. Models with pickle or code files are hidden unless asked for. Hugging Face metadata may enrich results later.
+
+### Daemon API
+
+The CLI and the MCP server are clients of the daemon over gRPC on a Unix socket (`llmnet.daemon.v1`), with the same library and pinning rules as the sidecar. In standard mode the socket sits in a private per-user directory; in higher-security mode it is `/run/llmnet/daemon.sock`, and allowed users are checked from peer credentials. `install_status` streams progress.
 
 ### Security modes
 
