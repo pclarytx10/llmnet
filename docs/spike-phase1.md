@@ -45,17 +45,31 @@ Findings that shape this phase:
 These block the work streams below. Each needs a short write-up in
 `design.md` before code.
 
-- [ ] **D1 · Who the agent is, as far as the OS is concerned.** A coding
-      agent with a shell runs as the user, so it can do anything the user
-      can: edit `policy.toml`, run `llmnet install --yes`, write to the
-      store. Options:
-      (a) run the daemon as its own system user (`llmnet`) that owns the
-      store, policy and trust list, with approvals through an OS-level
-      prompt;
-      (b) stay single-user and state plainly that the approval guarantee
-      holds only against agents limited to MCP.
-      Recommendation: (a) on Linux and macOS, with (b) documented as the
-      fallback for unprivileged installs.
+- [x] **D1 · Who the agent is, as far as the OS is concerned.** Decided
+      2026-12-13: two modes, **single-user by default**, with a separate
+      OS user as an opt-in **higher-security mode**.
+      A coding agent with a shell runs as the user, so in single-user mode
+      it can do anything the user can: edit `policy.toml`, run `llmnet
+      install --yes`, write to the store.
+      - **Standard (default):** the daemon runs as the user and owns the
+        store, policy and trust list under the user's home. No root needed
+        to install. The approval guarantee holds against agents limited to
+        MCP, and the docs and first-run output say so plainly. Install
+        approvals still go through the prompt (D2), so an agent using only
+        MCP can't skip them.
+      - **Higher security (opt-in):** `llmnet setup --system` (needs root
+        once) creates an `llmnet` system user that owns the daemon, store,
+        policy and trust list. Users and agents reach it only through the
+        daemon's socket; changing policy or trust, and approving installs,
+        need a person at an OS-level prompt. The guarantee then holds
+        against an agent with a shell as the user too (but not one with
+        root or `sudo` without a password).
+      - Both modes use the same daemon and API; only ownership, paths and
+        the approval channel differ. `llmnet status` shows which mode is
+        running, and the approval prompt and `inspect_model` say what the
+        mode does and doesn't protect against.
+      - Moving from standard to higher security migrates the store and
+        re-verifies every model; going back is a documented manual step.
 - [ ] **D2 · Approval mechanism per platform.** It must need a person and
       must not be answerable from the agent's shell or MCP. Candidates:
       polkit with a desktop agent on Linux; an `osascript` dialog or a
@@ -85,7 +99,11 @@ These block the work streams below. Each needs a short write-up in
 
 - [ ] Long-running service: job queue for installs, state directory, the
       store, seeding, and the gRPC API (D6).
-- [ ] Runs as an unprivileged user (D1). systemd unit and launchd plist.
+- [ ] Two modes (D1). Standard: a systemd user unit and a launchd
+      LaunchAgent, state under the user's home. Higher security: `llmnet
+      setup --system` creates the `llmnet` user, a system unit or
+      LaunchDaemon, and root-owned config and state directories.
+- [ ] Migration from standard to higher security, re-verifying every model.
 - [ ] CLI and MCP server become thin clients of the daemon. `llmnet
       install` without a daemon stays available for tests and scripts.
 - [ ] Jobs survive restarts: resume downloads from quarantine, re-verify
@@ -100,7 +118,9 @@ These block the work streams below. Each needs a short write-up in
       mirror-attested models what the witness did and did not check.
 - [ ] Approvals expire, are bound to one model ID and one job, and are
       logged.
-- [ ] `~/.config/llmnet/policy.toml` (owned by the daemon user under D1):
+- [ ] Policy file, at `~/.config/llmnet/policy.toml` in standard mode and
+      `/etc/llmnet/policy.toml` (owned by the `llmnet` user) in higher
+      security mode:
       minimum tier per caller (agents default `publisher_signed`), size
       limit, license allowlist, auto-install rules, `warn` mode for people.
 - [ ] `remove_model` also needs approval.
@@ -202,7 +222,7 @@ These block the work streams below. Each needs a short write-up in
 
 ## Suggested order
 
-1. **Decisions D1–D6.** Everything else depends on D1 and D2.
+1. **Decisions D2–D6** (D1 is decided). Everything else depends on D2.
 2. **Daemon, approval and policy** (streams 1–2). This is the safety core;
    build it before anything that lets an agent ask for an install.
 3. **Trust list** (3), then **search and MCP tools** (4–5): the first
@@ -216,7 +236,9 @@ These block the work streams below. Each needs a short write-up in
 
 - [ ] An agent with only MCP access can't install a model without a
       person's approval, and can't change policy or trust.
-- [ ] Under D1 (a), the same holds for an agent with a shell as the user.
+- [ ] In higher security mode, the same holds for an agent with a shell
+      running as the user. In standard mode, the docs and `llmnet status`
+      state that limit plainly.
 - [ ] Hostile manifests, names and files are fenced, refused, or crash
       only the sandboxed parser, never the daemon.
 - [ ] Fuzzing runs in CI with no open crashes.

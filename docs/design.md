@@ -419,9 +419,23 @@ A *model ID* is the SHA-256 of a model's canonical file list (see Model manifest
 1. **No free text from publishers goes into tool results.** Model cards are summarized into fixed fields such as license, intended use and languages, and stay readable only through the human UI. A `card_url` field lets a person open it.
 2. **Fields that might contain text are fenced.** Names and descriptions are length-limited, stripped of control characters, and marked as `untrusted_text` in the schema.
 3. **Every install is confirmed by a person**, outside the agent. The confirmation shows the name, trust tier, publisher or witness, trust path, size and license, through the OS notification system or the client UI. It is never a tool result the agent can answer.
-4. **Policy file.** `~/.config/llmnet/policy.toml` can allow automatic installs only from specific trust lists, below a size limit and under specific licenses. Agents can't edit it through MCP.
+4. **Policy file.** `~/.config/llmnet/policy.toml` can allow automatic installs only from specific trust lists, below a size limit and under specific licenses. Agents can't edit it through MCP. In higher-security mode it is `/etc/llmnet/policy.toml`, owned by the `llmnet` user, so agents can't edit it from a shell either.
 5. **Never runs code.** No tool runs a script, sets up a Python environment, or follows `trust_remote_code`.
 6. **Rate limits and audit log.** Every MCP call is logged locally with the requesting client's name.
+
+### Security modes
+
+A coding agent with a shell runs as the user, so it can do whatever the user can. Where the daemon runs decides whether approvals hold against such an agent.
+
+| Mode | Daemon runs as | Store, policy and trust list | Approval holds against | Setup |
+| --- | --- | --- | --- | --- |
+| **Standard** (default) | The user | Under the user's home | Agents limited to MCP | None; no root needed |
+| **Higher security** (opt-in) | A dedicated `llmnet` system user | Owned by `llmnet`; users reach them only through the daemon's socket | Agents limited to MCP, and agents with a shell as the user | `llmnet setup --system`, root once |
+
+- Both modes run the same daemon and API; only ownership, paths and the approval channel differ.
+- Neither mode protects against an agent that has root or password-less `sudo`.
+- `llmnet status`, the approval prompt and `inspect_model` show which mode is running and what it does not protect against. In standard mode the first run says so plainly.
+- Moving from standard to higher security migrates the store and re-verifies every model.
 
 ### Example agent flow
 
@@ -449,7 +463,7 @@ An install moves through fixed stages, and any failure stops it with nothing wri
 ### Hardening
 
 - The parser and verifier run as a separate process without network access, sandboxed with seccomp on Linux, sandbox-exec on macOS and AppContainer on Windows.
-- The daemon runs as an unprivileged user. Seeding serves only verified chunks.
+- The daemon never runs as root. In standard mode it runs as the user; in higher-security mode, as a dedicated unprivileged `llmnet` user (see Security modes). Seeding serves only verified chunks.
 - **Reproducible builds and signed releases** for the client itself. Releases are logged in the same transparency log, so the client's own supply chain is checkable.
 - `govulncheck` for the Go core and `cargo-audit` for the Rust sidecar in CI, with a minimal dependency policy.
 
