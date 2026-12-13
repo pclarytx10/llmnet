@@ -24,3 +24,18 @@ Commit `model/`, `model.sig` and `key.pub`, never the private key.
 `model-signing` 1.1.1 imports `certifi` and `pyOpenSSL` without declaring
 them as dependencies, hence the `--with` flags. It also spells its options
 with underscores (`--private_key`, `--public_key`), unlike newer docs.
+
+## sigstore-public-good
+
+A real keyless (Sigstore) OMS bundle, copied from the `v1.1.0-sigstore`
+test vectors in
+[sigstore/model-transparency](https://github.com/sigstore/model-transparency/tree/main/scripts/tests)
+(Apache-2.0). It was signed with model-signing 1.1.0 by
+`stefanb@us.ibm.com` through `https://sigstore.verify.ibm.com/oauth2`,
+using Sigstore's public-good Fulcio and Rekor. `ignore-me` is not signed
+and must be ignored when hashing.
+
+`trusted_root.json` is a snapshot of Sigstore's public-good trusted root,
+fetched over TUF on 2026-12-13, so the test runs offline. To refresh it,
+run `llmnet verify` with `--identity` and `--issuer` and no
+`--trusted-root`, then copy `~/.sigstore/root/*/targets/trusted_root.json`.

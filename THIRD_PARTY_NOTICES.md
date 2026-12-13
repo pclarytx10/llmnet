@@ -30,3 +30,12 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## sigstore/model-transparency test vectors
+
+`testdata/sigstore-public-good/` contains a signed test model and its
+keyless signature bundle from
+[sigstore/model-transparency](https://github.com/sigstore/model-transparency),
+Copyright The Sigstore Authors, licensed under the Apache License,
+Version 2.0. `trusted_root.json` is Sigstore's public-good trusted root,
+published by the Sigstore project.

@@ -158,6 +158,12 @@ func VerifyWithKey(bundleJSON []byte, pub crypto.PublicKey) (*Statement, error) 
 	if !verifySig(pub, PAE(env.PayloadType, payload), sig) {
 		return nil, errors.New("signature does not verify")
 	}
+	return parseStatement(payload)
+}
+
+// parseStatement decodes a signed in-toto payload and checks that it is an
+// OMS model-signing statement.
+func parseStatement(payload []byte) (*Statement, error) {
 	var st Statement
 	if err := json.Unmarshal(payload, &st); err != nil {
 		return nil, fmt.Errorf("parse statement: %w", err)

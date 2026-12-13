@@ -3,8 +3,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -33,8 +31,9 @@ Usage:
   llmnet modelid <dir>
   llmnet verify --bundle model.sig --key key.pub <dir>
   llmnet verify-openface --manifest manifest.json [--witness name=hexkey]... <dir>
-  llmnet install (--openface-manifest m.json | --bundle model.sig --key key.pub) [--yes] <quarantine-dir>
-  llmnet attest (--openface-manifest m.json | --bundle model.sig --key key.pub)
+  llmnet verify --bundle model.sig --identity ID --issuer URL [--trusted-root root.json] <dir>
+  llmnet install (--openface-manifest m.json | --bundle model.sig (--key key.pub | --identity ID --issuer URL)) [--yes] <quarantine-dir>
+  llmnet attest (--openface-manifest m.json | --bundle model.sig (--key key.pub | --identity ID --issuer URL))
   llmnet list
   llmnet path [--verify] <model-id>
   llmnet fetch [--quarantine DIR] [--timeout 30m] [--no-netcheck] <magnet | file.torrent>
@@ -109,12 +108,12 @@ func cmdModelID(args []string) error {
 func cmdVerify(args []string) error {
 	fs := flag.NewFlagSet("verify", flag.ExitOnError)
 	bundle := fs.String("bundle", "", "OMS signature bundle")
-	key := fs.String("key", "", "publisher public key (PEM)")
+	spec := signerFlags(fs)
 	fs.Parse(args)
-	if fs.NArg() != 1 || *bundle == "" || *key == "" {
-		return fmt.Errorf("usage: llmnet verify --bundle model.sig --key key.pub <dir>")
+	if fs.NArg() != 1 || *bundle == "" {
+		return fmt.Errorf("usage: llmnet verify --bundle model.sig (--key key.pub | --identity ID --issuer URL) <dir>")
 	}
-	out, err := mcpserver.Verify(fs.Arg(0), *bundle, *key)
+	out, err := mcpserver.Verify(fs.Arg(0), *bundle, *spec)
 	if err != nil {
 		return err
 	}
@@ -266,13 +265,13 @@ func cmdInstall(args []string) error {
 	fs := flag.NewFlagSet("install", flag.ExitOnError)
 	ofManifest := fs.String("openface-manifest", "", "OpenFace manifest JSON (mirror-attested)")
 	bundle := fs.String("bundle", "", "OMS signature bundle (publisher-signed)")
-	key := fs.String("key", "", "publisher public key (PEM) for --bundle")
+	spec := signerFlags(fs)
 	var witnesses witnessFlags
 	fs.Var(&witnesses, "witness", "trusted OpenFace witness as name=hexkey (repeatable); default: OpenFace's pinned keys")
 	yes := fs.Bool("yes", false, "install without asking (for scripts run by a person)")
 	fs.Parse(args)
 	if fs.NArg() != 1 || (*ofManifest == "") == (*bundle == "") {
-		return fmt.Errorf("usage: llmnet install (--openface-manifest m.json | --bundle model.sig --key key.pub) [--yes] <quarantine-dir>")
+		return fmt.Errorf("usage: llmnet install (--openface-manifest m.json | --bundle model.sig (--key key.pub | --identity ID --issuer URL)) [--yes] <quarantine-dir>")
 	}
 	dir := fs.Arg(0)
 	onDisk, err := modelid.HashDir(dir, modelid.DefaultIgnore)
@@ -280,7 +279,7 @@ func cmdInstall(args []string) error {
 		return err
 	}
 
-	r, err := signedReceipt(*ofManifest, *bundle, *key, witnesses)
+	r, err := signedReceipt(*ofManifest, *bundle, *spec, witnesses)
 	if err != nil {
 		return err
 	}
@@ -355,11 +354,6 @@ func confirm(prompt string) bool {
 	return a == "y" || a == "yes"
 }
 
-func keyFingerprint(pemBytes []byte) string {
-	sum := sha256.Sum256(pemBytes)
-	return hex.EncodeToString(sum[:8])
-}
-
 func cmdList() error {
 	s, err := openStore()
 	if err != nil {
@@ -410,7 +404,7 @@ func cmdPath(args []string) error {
 
 // signedReceipt verifies an OpenFace manifest or an OMS bundle and returns
 // the signed file list and signer as a receipt.
-func signedReceipt(ofManifest, bundle, key string, witnesses witnessFlags) (store.Receipt, error) {
+func signedReceipt(ofManifest, bundle string, spec mcpserver.SignerSpec, witnesses witnessFlags) (store.Receipt, error) {
 	var r store.Receipt
 	if ofManifest != "" {
 		raw, err := os.ReadFile(ofManifest)
@@ -432,22 +426,15 @@ func signedReceipt(ofManifest, bundle, key string, witnesses witnessFlags) (stor
 		r = store.Receipt{ModelID: a.ModelID, Tier: a.Tier, Source: "openface", Name: a.RepoID,
 			Revision: a.Revision, Upstream: a.Upstream, Signer: "witness " + a.Witness, License: a.License, Files: a.Files}
 	} else {
-		if key == "" {
-			return r, fmt.Errorf("--bundle needs --key")
+		trust, err := spec.Trust()
+		if err != nil {
+			return r, err
 		}
 		b, err := os.ReadFile(bundle)
 		if err != nil {
 			return r, err
 		}
-		kb, err := os.ReadFile(key)
-		if err != nil {
-			return r, err
-		}
-		pub, err := oms.ParsePublicKey(kb)
-		if err != nil {
-			return r, err
-		}
-		st, err := oms.VerifyWithKey(b, pub)
+		st, signer, err := oms.VerifyBundle(b, trust)
 		if err != nil {
 			return r, fmt.Errorf("not installed: %w", err)
 		}
@@ -459,8 +446,7 @@ func signedReceipt(ofManifest, bundle, key string, witnesses witnessFlags) (stor
 		if err != nil {
 			return r, err
 		}
-		r = store.Receipt{ModelID: id, Tier: "publisher_signed", Source: "oms",
-			Signer: "key sha256:" + keyFingerprint(kb), Files: files}
+		r = store.Receipt{ModelID: id, Tier: "publisher_signed", Source: "oms", Signer: signer, Files: files}
 	}
 	return r, nil
 }
@@ -471,14 +457,14 @@ func cmdAttest(args []string) error {
 	fs := flag.NewFlagSet("attest", flag.ExitOnError)
 	ofManifest := fs.String("openface-manifest", "", "OpenFace manifest JSON")
 	bundle := fs.String("bundle", "", "OMS signature bundle")
-	key := fs.String("key", "", "publisher public key (PEM) for --bundle")
+	spec := signerFlags(fs)
 	var witnesses witnessFlags
 	fs.Var(&witnesses, "witness", "trusted OpenFace witness as name=hexkey (repeatable)")
 	fs.Parse(args)
 	if fs.NArg() != 0 || (*ofManifest == "") == (*bundle == "") {
-		return fmt.Errorf("usage: llmnet attest (--openface-manifest m.json | --bundle model.sig --key key.pub)")
+		return fmt.Errorf("usage: llmnet attest (--openface-manifest m.json | --bundle model.sig (--key key.pub | --identity ID --issuer URL))")
 	}
-	r, err := signedReceipt(*ofManifest, *bundle, *key, witnesses)
+	r, err := signedReceipt(*ofManifest, *bundle, *spec, witnesses)
 	if err != nil {
 		return err
 	}
@@ -496,4 +482,17 @@ func cmdAttest(args []string) error {
 		fmt.Fprintf(os.Stderr, "upgraded to %s without a new download\n", rec.Tier)
 	}
 	return printJSON(map[string]any{"model_id": rec.ModelID, "tier": rec.Tier, "signatures": rec.Signatures})
+}
+
+// signerFlags registers the flags that say which publisher signature to
+// accept: a key, or a keyless (Sigstore) identity.
+func signerFlags(fs *flag.FlagSet) *mcpserver.SignerSpec {
+	s := &mcpserver.SignerSpec{}
+	fs.StringVar(&s.KeyPath, "key", "", "publisher public key (PEM), for key-signed bundles")
+	fs.StringVar(&s.Identity.Subject, "identity", "", "keyless: the signer's exact identity (email or CI workflow URI)")
+	fs.StringVar(&s.Identity.SubjectRegex, "identity-regex", "", "keyless: regular expression the whole identity must match")
+	fs.StringVar(&s.Identity.Issuer, "issuer", "", "keyless: exact OIDC issuer, e.g. https://token.actions.githubusercontent.com")
+	fs.StringVar(&s.Identity.IssuerRegex, "issuer-regex", "", "keyless: regular expression the whole issuer must match")
+	fs.StringVar(&s.TrustedRootPath, "trusted-root", "", "keyless: trusted_root.json to use offline (default: fetch Sigstore's public-good root)")
+	return s
 }

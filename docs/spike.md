@@ -15,7 +15,7 @@ OpenFace swarm, end to end.
 | Piece | Package | State |
 | --- | --- | --- |
 | Model ID | `internal/modelid` | Done. Hashes a directory, rejects symlinks and path tricks |
-| OMS verification (key-based) | `internal/oms` | Done for ECDSA P-256/384/521 and Ed25519 keys, standard library only. Checks the DSSE signature, statement and predicate types, then requires the files on disk to match the signed list exactly |
+| OMS verification | `internal/oms` | Key-based: ECDSA P-256/384/521 and Ed25519, standard library only. Keyless: sigstore-go, with an identity policy. Both check the statement and predicate types, then require the files on disk to match the signed list exactly |
 | BitTorrent back end | `internal/fetch` | Downloads a magnet link into a quarantine directory with anacrolix/torrent. Tested against a local seeder |
 | MCP server | `internal/mcpserver` | Stdio server with the read-only `model_id`, `verify_model`, `verify_openface_model`, `list_installed`, `get_model_path` and `check_network` tools. No install tool until the approval prompt exists |
 | Network check | `internal/netcheck` | Detects block pages, TLS interception, DNS sinkholes and unreachable hosts, with advice for known filters (Xfinity). Runs before each fetch, as `llmnet netcheck`, and as the `check_network` MCP tool |
@@ -38,8 +38,14 @@ or from the files on disk.
       reference tool (1.1.1, see `testdata/README.md`). The OMS subject
       digest is SHA-256 over the raw per-file digests, concatenated in path
       order; the Go code now checks it.
-- [ ] Keyless verification with sigstore-go (Fulcio certificate, Rekor
-      inclusion proof, identity policy).
+- [x] Keyless verification with sigstore-go 1.4.1 (`internal/oms/keyless.go`),
+      2026-12-13. Checks the Fulcio certificate chain, an SCT, the Rekor
+      entry, a trusted signing time and the signer identity (exact or a
+      fully anchored regex, plus the OIDC issuer). The trusted root comes
+      from Sigstore's public-good TUF repository, or a local
+      `trusted_root.json` offline. Tested against an in-memory Sigstore
+      and against a real keyless bundle from model-signing 1.1.0's test
+      vectors, both offline (CI) and against the live TUF root.
 - [x] Fetch a real OpenFace torrent. 2026-12-13, in the LXD sandbox:
       mlx-community/Qwen2.5-0.5B-Instruct-4bit (hybrid v1+v2, 290 MB,
       11 files) in 7 s from its `.torrent`. All 11 files matched OpenFace's
@@ -81,6 +87,7 @@ or from the files on disk.
 go build ./cmd/llmnet
 ./llmnet modelid path/to/model
 ./llmnet verify --bundle model.sig --key key.pub path/to/model
+./llmnet verify --bundle model.sig --identity you@example.com --issuer https://accounts.google.com path/to/model   # keyless
 ./llmnet verify-openface --manifest manifest.json path/to/model
 ./llmnet install --openface-manifest manifest.json quarantine/<name>
 ./llmnet attest --bundle model.sig --key key.pub   # move an installed model up a tier

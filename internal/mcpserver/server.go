@@ -33,15 +33,59 @@ type ModelIDOutput struct {
 }
 
 type VerifyInput struct {
-	Dir       string `json:"dir" jsonschema:"local model directory"`
-	Bundle    string `json:"bundle" jsonschema:"path to the OMS signature bundle (model.sig)"`
-	PublicKey string `json:"public_key" jsonschema:"path to the publisher's PEM public key"`
+	Dir           string `json:"dir" jsonschema:"local model directory"`
+	Bundle        string `json:"bundle" jsonschema:"path to the OMS signature bundle (model.sig)"`
+	PublicKey     string `json:"public_key,omitempty" jsonschema:"path to the publisher's PEM public key, for key-signed bundles"`
+	Identity      string `json:"identity,omitempty" jsonschema:"for keyless bundles: the signer's exact certificate identity, an email address or CI workflow URI"`
+	IdentityRegex string `json:"identity_regex,omitempty" jsonschema:"for keyless bundles: a regular expression the whole identity must match"`
+	Issuer        string `json:"issuer,omitempty" jsonschema:"for keyless bundles: the exact OIDC issuer, such as https://token.actions.githubusercontent.com"`
+	IssuerRegex   string `json:"issuer_regex,omitempty" jsonschema:"for keyless bundles: a regular expression the whole issuer must match"`
+}
+
+// SignerSpec is what Verify accepts: a key file, or a keyless identity.
+type SignerSpec struct {
+	KeyPath  string
+	Identity oms.Identity
+	// TrustedRootPath is an optional trusted_root.json for offline keyless
+	// checks; by default Sigstore's public-good root is fetched over TUF.
+	TrustedRootPath string
+}
+
+// Trust loads what the spec names.
+func (s SignerSpec) Trust() (oms.Trust, error) {
+	var t oms.Trust
+	keyless := s.Identity != (oms.Identity{})
+	if (s.KeyPath != "") == keyless {
+		return t, fmt.Errorf("give a publisher key, or a keyless identity and issuer, but not both")
+	}
+	if s.KeyPath != "" {
+		b, err := os.ReadFile(s.KeyPath)
+		if err != nil {
+			return t, err
+		}
+		t.KeyPEM = b
+		return t, nil
+	}
+	id := s.Identity
+	if (id.Subject == "") == (id.SubjectRegex == "") || (id.Issuer == "") == (id.IssuerRegex == "") {
+		return t, fmt.Errorf("a keyless identity needs exactly one of identity/identity-regex and one of issuer/issuer-regex")
+	}
+	t.Identities = []oms.Identity{id}
+	if s.TrustedRootPath != "" {
+		tm, err := oms.TrustedRootFromFile(s.TrustedRootPath)
+		if err != nil {
+			return t, err
+		}
+		t.TrustedRoot = tm
+	}
+	return t, nil
 }
 
 type VerifyOutput struct {
 	Verified bool   `json:"verified"`
 	ModelID  string `json:"model_id,omitempty"`
 	Tier     string `json:"tier"`
+	Signer   string `json:"signer,omitempty"`
 	Problem  string `json:"problem,omitempty"`
 	Files    int    `json:"files"`
 }
@@ -55,7 +99,7 @@ func New() *mcp.Server {
 	}, modelIDTool)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "verify_model",
-		Description: "Check a local model directory against an OpenSSF Model Signing bundle and a publisher public key. Read-only. Returns typed results only.",
+		Description: "Check a local model directory against an OpenSSF Model Signing bundle. Give either the publisher's public key, or for keyless (Sigstore) bundles the signer identity and OIDC issuer to accept. Read-only. Returns typed results only.",
 	}, verifyTool)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "verify_openface_model",
@@ -115,23 +159,21 @@ func modelIDTool(ctx context.Context, _ *mcp.CallToolRequest, in ModelIDInput) (
 }
 
 func verifyTool(ctx context.Context, _ *mcp.CallToolRequest, in VerifyInput) (*mcp.CallToolResult, VerifyOutput, error) {
-	out, err := Verify(in.Dir, in.Bundle, in.PublicKey)
+	spec := SignerSpec{KeyPath: in.PublicKey, Identity: oms.Identity{
+		Subject: in.Identity, SubjectRegex: in.IdentityRegex, Issuer: in.Issuer, IssuerRegex: in.IssuerRegex}}
+	out, err := Verify(in.Dir, in.Bundle, spec)
 	return nil, out, err
 }
 
 // Verify is shared by the CLI and the MCP tool. A verification failure is a
 // result (Verified=false), not an error; errors mean the check could not run.
-func Verify(dir, bundlePath, keyPath string) (VerifyOutput, error) {
+func Verify(dir, bundlePath string, spec SignerSpec) (VerifyOutput, error) {
 	out := VerifyOutput{Tier: "unverified"}
 	bundle, err := os.ReadFile(bundlePath)
 	if err != nil {
 		return out, err
 	}
-	keyPEM, err := os.ReadFile(keyPath)
-	if err != nil {
-		return out, err
-	}
-	pub, err := oms.ParsePublicKey(keyPEM)
+	trust, err := spec.Trust()
 	if err != nil {
 		return out, err
 	}
@@ -140,7 +182,7 @@ func Verify(dir, bundlePath, keyPath string) (VerifyOutput, error) {
 		return out, err
 	}
 	out.Files = len(onDisk)
-	st, err := oms.VerifyWithKey(bundle, pub)
+	st, signer, err := oms.VerifyBundle(bundle, trust)
 	if err != nil {
 		out.Problem = err.Error()
 		return out, nil
@@ -158,10 +200,14 @@ func Verify(dir, bundlePath, keyPath string) (VerifyOutput, error) {
 	if err != nil {
 		return out, fmt.Errorf("model ID: %w", err)
 	}
-	out.Verified, out.ModelID = true, id
-	// Phase 0 has no trust list, so a valid signature from a key the caller
-	// supplied is reported as "signed" rather than a trust tier.
+	out.Verified, out.ModelID, out.Signer = true, id, signer
+	// Phase 0 has no trust list, so a valid signature from a key or
+	// identity the caller supplied is reported as "signed" rather than a
+	// trust tier.
 	out.Tier = "signed_untrusted_key"
+	if len(trust.Identities) > 0 {
+		out.Tier = "signed_given_identity"
+	}
 	return out, nil
 }
 
