@@ -17,6 +17,7 @@ import (
 	"github.com/pclarytx10/llmnet/internal/netcheck"
 	"github.com/pclarytx10/llmnet/internal/oms"
 	"github.com/pclarytx10/llmnet/internal/openface"
+	"github.com/pclarytx10/llmnet/internal/store"
 )
 
 // Version is set by the CLI.
@@ -60,6 +61,14 @@ func New() *mcp.Server {
 		Name:        "verify_openface_model",
 		Description: "Check a local model directory against a signed OpenFace manifest. Read-only. Verifies the OpenFace witness signature against trusted witness keys and every file's SHA-256, and reports the mirror-attested trust tier. Returns typed fields only; OpenFace summaries and tags are never returned.",
 	}, verifyOpenFaceTool)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "list_installed",
+		Description: "List models in the local llmnet store with their trust tier and signer. Read-only.",
+	}, listInstalledTool)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "get_model_path",
+		Description: "Get the local directory of an installed model by model ID, after re-checking its files against the install receipt. Read-only.",
+	}, getModelPathTool)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "check_network",
 		Description: "Check whether the network is blocking or intercepting the hosts llmnet depends on (catalogs, web seeds, Sigstore). Read-only. Reports a status per host (ok, block_page, tls_intercepted, dns_blocked, unreachable) and advice to pass on to the user. Block page content is never returned.",
@@ -207,4 +216,69 @@ func VerifyOpenFace(dir, manifestPath string, trusted []openface.Witness) (OpenF
 		out.Problem = "model contains pickle files, which llmnet does not install"
 	}
 	return out, nil
+}
+
+// Installing is deliberately not an MCP tool yet: it needs an approval
+// prompt the agent can't answer, which arrives with the Phase 1 daemon.
+
+type InstalledModel struct {
+	ModelID   string `json:"model_id"`
+	Name      string `json:"name,omitempty"`
+	Revision  string `json:"revision,omitempty"`
+	Tier      string `json:"tier"`
+	Signer    string `json:"signer"`
+	License   string `json:"license,omitempty"`
+	SizeBytes int64  `json:"size_bytes"`
+}
+
+type ListInstalledOutput struct {
+	Models []InstalledModel `json:"models"`
+}
+
+func openStore() (*store.Store, error) {
+	root, err := store.DefaultRoot()
+	if err != nil {
+		return nil, err
+	}
+	return store.Open(root)
+}
+
+func listInstalledTool(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, ListInstalledOutput, error) {
+	s, err := openStore()
+	if err != nil {
+		return nil, ListInstalledOutput{}, err
+	}
+	list, err := s.List()
+	if err != nil {
+		return nil, ListInstalledOutput{}, err
+	}
+	out := ListInstalledOutput{Models: []InstalledModel{}}
+	for _, r := range list {
+		out.Models = append(out.Models, InstalledModel{r.ModelID, r.Name, r.Revision, r.Tier, r.Signer, r.License, r.SizeBytes})
+	}
+	return nil, out, nil
+}
+
+type GetModelPathInput struct {
+	ModelID string `json:"model_id" jsonschema:"model ID from list_installed"`
+}
+
+type GetModelPathOutput struct {
+	Path string `json:"path"`
+	Tier string `json:"tier"`
+}
+
+func getModelPathTool(ctx context.Context, _ *mcp.CallToolRequest, in GetModelPathInput) (*mcp.CallToolResult, GetModelPathOutput, error) {
+	s, err := openStore()
+	if err != nil {
+		return nil, GetModelPathOutput{}, err
+	}
+	p, r, err := s.Path(in.ModelID)
+	if err != nil {
+		return nil, GetModelPathOutput{}, err
+	}
+	if err := s.Verify(in.ModelID); err != nil {
+		return nil, GetModelPathOutput{}, fmt.Errorf("installed files changed since install: %w", err)
+	}
+	return nil, GetModelPathOutput{Path: p, Tier: r.Tier}, nil
 }

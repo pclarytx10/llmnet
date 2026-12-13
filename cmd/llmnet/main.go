@@ -3,7 +3,10 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -17,7 +20,9 @@ import (
 	"github.com/pclarytx10/llmnet/internal/mcpserver"
 	"github.com/pclarytx10/llmnet/internal/modelid"
 	"github.com/pclarytx10/llmnet/internal/netcheck"
+	"github.com/pclarytx10/llmnet/internal/oms"
 	"github.com/pclarytx10/llmnet/internal/openface"
+	"github.com/pclarytx10/llmnet/internal/store"
 )
 
 const version = "0.0.0-spike"
@@ -28,6 +33,9 @@ Usage:
   llmnet modelid <dir>
   llmnet verify --bundle model.sig --key key.pub <dir>
   llmnet verify-openface --manifest manifest.json [--witness name=hexkey]... <dir>
+  llmnet install (--openface-manifest m.json | --bundle model.sig --key key.pub) [--yes] <quarantine-dir>
+  llmnet list
+  llmnet path [--verify] <model-id>
   llmnet fetch [--quarantine DIR] [--timeout 30m] [--no-netcheck] <magnet | file.torrent>
   llmnet netcheck [host...]   detect blocking or interception of hosts
   llmnet mcp            run the MCP server on stdio
@@ -49,6 +57,12 @@ func main() {
 		err = cmdVerify(os.Args[2:])
 	case "verify-openface":
 		err = cmdVerifyOpenFace(os.Args[2:])
+	case "install":
+		err = cmdInstall(os.Args[2:])
+	case "list":
+		err = cmdList()
+	case "path":
+		err = cmdPath(os.Args[2:])
 	case "fetch":
 		err = cmdFetch(ctx, os.Args[2:])
 	case "netcheck":
@@ -232,5 +246,196 @@ func cmdVerifyOpenFace(args []string) error {
 	if !out.Verified {
 		os.Exit(3)
 	}
+	return nil
+}
+
+func openStore() (*store.Store, error) {
+	root, err := store.DefaultRoot()
+	if err != nil {
+		return nil, err
+	}
+	return store.Open(root)
+}
+
+// cmdInstall verifies a quarantine directory against a signature, asks the
+// person at the terminal to confirm, and installs it into the store.
+func cmdInstall(args []string) error {
+	fs := flag.NewFlagSet("install", flag.ExitOnError)
+	ofManifest := fs.String("openface-manifest", "", "OpenFace manifest JSON (mirror-attested)")
+	bundle := fs.String("bundle", "", "OMS signature bundle (publisher-signed)")
+	key := fs.String("key", "", "publisher public key (PEM) for --bundle")
+	var witnesses witnessFlags
+	fs.Var(&witnesses, "witness", "trusted OpenFace witness as name=hexkey (repeatable); default: OpenFace's pinned keys")
+	yes := fs.Bool("yes", false, "install without asking (for scripts run by a person)")
+	fs.Parse(args)
+	if fs.NArg() != 1 || (*ofManifest == "") == (*bundle == "") {
+		return fmt.Errorf("usage: llmnet install (--openface-manifest m.json | --bundle model.sig --key key.pub) [--yes] <quarantine-dir>")
+	}
+	dir := fs.Arg(0)
+	onDisk, err := modelid.HashDir(dir, modelid.DefaultIgnore)
+	if err != nil {
+		return err
+	}
+
+	var r store.Receipt
+	if *ofManifest != "" {
+		raw, err := os.ReadFile(*ofManifest)
+		if err != nil {
+			return err
+		}
+		m, err := openface.Parse(raw)
+		if err != nil {
+			return err
+		}
+		trusted := []openface.Witness(witnesses)
+		if len(trusted) == 0 {
+			trusted = openface.DefaultWitnesses
+		}
+		a, err := openface.Verify(m, trusted, modelid.DefaultIgnore)
+		if err != nil {
+			return fmt.Errorf("not installed: %w", err)
+		}
+		r = store.Receipt{ModelID: a.ModelID, Tier: a.Tier, Source: "openface", Name: a.RepoID,
+			Revision: a.Revision, Upstream: a.Upstream, Signer: "witness " + a.Witness, License: a.License, Files: a.Files}
+	} else {
+		if *key == "" {
+			return fmt.Errorf("--bundle needs --key")
+		}
+		b, err := os.ReadFile(*bundle)
+		if err != nil {
+			return err
+		}
+		kb, err := os.ReadFile(*key)
+		if err != nil {
+			return err
+		}
+		pub, err := oms.ParsePublicKey(kb)
+		if err != nil {
+			return err
+		}
+		st, err := oms.VerifyWithKey(b, pub)
+		if err != nil {
+			return fmt.Errorf("not installed: %w", err)
+		}
+		files, err := st.Files()
+		if err != nil {
+			return fmt.Errorf("not installed: %w", err)
+		}
+		id, err := modelid.ID(files)
+		if err != nil {
+			return err
+		}
+		r = store.Receipt{ModelID: id, Tier: "publisher_signed", Source: "oms",
+			Signer: "key sha256:" + keyFingerprint(kb), Files: files}
+	}
+	if err := oms.CheckFiles(r.Files, onDisk); err != nil {
+		return fmt.Errorf("not installed: files do not match the signature: %w", err)
+	}
+	if err := store.CheckFormats(r.Files); err != nil {
+		return err
+	}
+
+	var size int64
+	for _, f := range onDisk {
+		size += f.Size
+	}
+	name := r.Name
+	if name == "" {
+		name = "(unnamed)"
+	}
+	fmt.Fprintf(os.Stderr, "Install %s\n  tier:     %s\n  signer:   %s\n", name, r.Tier, r.Signer)
+	if r.Upstream != "" {
+		fmt.Fprintf(os.Stderr, "  upstream: %s\n", r.Upstream)
+	}
+	if r.License != "" {
+		fmt.Fprintf(os.Stderr, "  license:  %s\n", r.License)
+	}
+	fmt.Fprintf(os.Stderr, "  size:     %.1f MB in %d files\n  model ID: %s\n", float64(size)/1e6, len(r.Files), r.ModelID)
+	if r.Tier == "mirror_attested" {
+		fmt.Fprintln(os.Stderr, "  note:     a witness checked these files match the upstream commit; the publisher did not sign them")
+	}
+	if !*yes && !confirm("Install? [y/N] ") {
+		return fmt.Errorf("not installed: not confirmed")
+	}
+
+	s, err := openStore()
+	if err != nil {
+		return err
+	}
+	path, err := s.Install(dir, r)
+	if errors.Is(err, store.ErrAlreadyInstalled) {
+		fmt.Fprintln(os.Stderr, "already installed")
+	} else if err != nil {
+		return err
+	}
+	return printJSON(map[string]string{"model_id": r.ModelID, "path": path, "tier": r.Tier})
+}
+
+// confirm asks on the controlling terminal, never stdin, so a pipe or an
+// agent writing to stdin can't answer for the person.
+func confirm(prompt string) bool {
+	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "no terminal to ask for confirmation; rerun with --yes if a person approved this")
+		return false
+	}
+	defer tty.Close()
+	fmt.Fprint(tty, prompt)
+	var answer string
+	fmt.Fscanln(tty, &answer)
+	a := strings.ToLower(strings.TrimSpace(answer))
+	return a == "y" || a == "yes"
+}
+
+func keyFingerprint(pemBytes []byte) string {
+	sum := sha256.Sum256(pemBytes)
+	return hex.EncodeToString(sum[:8])
+}
+
+func cmdList() error {
+	s, err := openStore()
+	if err != nil {
+		return err
+	}
+	list, err := s.List()
+	if err != nil {
+		return err
+	}
+	type row struct {
+		ModelID   string `json:"model_id"`
+		Name      string `json:"name,omitempty"`
+		Tier      string `json:"tier"`
+		Signer    string `json:"signer"`
+		SizeBytes int64  `json:"size_bytes"`
+	}
+	rows := []row{}
+	for _, r := range list {
+		rows = append(rows, row{r.ModelID, r.Name, r.Tier, r.Signer, r.SizeBytes})
+	}
+	return printJSON(rows)
+}
+
+func cmdPath(args []string) error {
+	fs := flag.NewFlagSet("path", flag.ExitOnError)
+	verify := fs.Bool("verify", false, "re-hash the installed files against the receipt")
+	fs.Parse(args)
+	if fs.NArg() != 1 {
+		return fmt.Errorf("usage: llmnet path [--verify] <model-id>")
+	}
+	s, err := openStore()
+	if err != nil {
+		return err
+	}
+	p, _, err := s.Path(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	if *verify {
+		if err := s.Verify(fs.Arg(0)); err != nil {
+			return fmt.Errorf("installed files changed: %w", err)
+		}
+		fmt.Fprintln(os.Stderr, "verified")
+	}
+	fmt.Println(p)
 	return nil
 }
