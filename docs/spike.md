@@ -73,7 +73,7 @@ or from the files on disk.
       then upgrades it to `publisher_signed` with no new download. A real
       publisher signature is still an outreach task.
 - [ ] Throughput numbers on a multi-GB model.
-- [ ] Decide the sidecar protocol (gRPC or framed stdio) for Phase 3.
+- [x] Sidecar protocol: gRPC, decided 2026-12-13. Over a socket pair passed at launch (no socket file), control messages only (bytes go straight to quarantine), pinned and scanned dependencies. See *Plug-in boundary* in `design.md`.
 
 ## Try it
 

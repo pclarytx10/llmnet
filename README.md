@@ -90,7 +90,7 @@ Hashes and signatures prove *who* published a model and that the bytes weren't c
 ## Stack (planned)
 
 - **Go core:** anacrolix/torrent, sigstore-go, in-toto-golang and the official MCP Go SDK.
-- **Rust sidecar (optional transport):** iroh, arti-client and blake3, connected to the core over gRPC.
+- **Rust sidecar (optional transport):** iroh, arti-client and blake3, connected to the core over gRPC on a socket pair the core passes in at launch (no socket file).
 
 ## License
 

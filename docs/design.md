@@ -168,7 +168,10 @@ llmnet doesn't depend on any single transport. The core asks a back end for file
 - **Request.** The core sends a list of files (path, size, SHA-256) plus hints from the metadata attestation: the BitTorrent v2 infohash, BLAKE3 roots and web seeds. It also sends a quarantine directory, bandwidth limits and the anonymity mode.
 - **Response.** Progress events, file-complete events and peer statistics. A back end never makes a trust decision.
 - **Seeding.** The core tells each back end which verified files it may serve.
-- **Plug-in boundary.** Built-in back ends implement a Go interface. The Rust sidecar implements the same contract over gRPC on a Unix socket (a named pipe on Windows). The core starts and supervises it.
+- **Plug-in boundary.** Built-in back ends implement a Go interface. The Rust sidecar, and any third-party back end, implements the same contract as a gRPC service defined in a versioned `.proto` file. The core starts and supervises it, under three rules:
+  - **No socket file.** The core creates a connected socket pair and passes one end to the sidecar at launch. Nothing listens at a filesystem path, so another local process, such as a coding agent running as the same user, can't connect to the sidecar and get around the core's policy. On Windows the core passes an inherited handle the same way.
+  - **Control only.** gRPC carries requests, progress and events. The sidecar writes file bytes straight into the quarantine directory, so model data never streams through gRPC and its message-size limits don't apply.
+  - **Pinned and scanned.** grpc-go, tonic and prost versions are pinned, and `govulncheck` and `cargo-audit` run on both sides in CI.
 - **Isolation.** The sidecar runs as its own process with its own sandbox profile: network access, and write access only to the quarantine directory.
 - **Verification.** The core re-hashes every file after a back end finishes, whichever back end delivered it.
 
@@ -541,7 +544,7 @@ Coding agents speed up the parts that are mostly writing code: the MCP tools, CL
 ## Open questions
 
 - [ ] **Project name.** `llmnet` in this doc is a placeholder.
-- [ ] **Sidecar protocol.** gRPC over a Unix socket, or a simpler framed protocol over stdio? Decide in Phase 0.
+- [x] **Sidecar protocol.** Decided 2026-12-13: gRPC, for a written contract that third-party back ends can build against, plus deadlines, cancellation and streaming. It runs over a socket pair passed at launch, never a socket file, and carries control messages only. See *Plug-in boundary* under Transport back ends. Considered and rejected: framed messages over stdio (simpler and private by default, but a homemade contract) and ttrpc (lighter, but a smaller ecosystem).
 - [ ] **OpenFace collaboration.** Will its maintainers accept a field for publisher OMS signatures, and agree that llmnet clients seed its swarms?
 - [ ] **Native back end: chunk size and chunking method.** FastCDC at 4 MiB versus fixed chunks aligned to tensor boundaries. Measure the dedupe ratio on real fine-tune and quantization families (Llama, Qwen, Mistral).
 - [ ] **Who runs the first logs and witnesses?** We need at least two independent operators at launch.
