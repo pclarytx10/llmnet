@@ -38,8 +38,15 @@ or from the files on disk.
       order; the Go code now checks it.
 - [ ] Keyless verification with sigstore-go (Fulcio certificate, Rekor
       inclusion proof, identity policy).
-- [ ] Fetch a real OpenFace torrent by infohash, ideally a v2 or hybrid one,
-      and map OpenFace's per-file SHA-256 list onto a model ID.
+- [x] Fetch a real OpenFace torrent. 2026-12-13, in the LXD sandbox:
+      mlx-community/Qwen2.5-0.5B-Instruct-4bit (hybrid v1+v2, 290 MB,
+      11 files) in 7 s from its `.torrent`. All 11 files matched OpenFace's
+      per-file SHA-256 list. The magnet link alone stalled: its one seeder
+      never sent the file list, so web seeds were never tried.
+- [ ] Map OpenFace's per-file SHA-256 list onto a model ID. OpenFace counts
+      `.gitattributes` as a model file and llmnet (like OMS) ignores it, so
+      the adapter must drop it before computing the ID.
+- [ ] Report which source served the bytes (peers or which web seed).
 - [ ] OpenFace adapter: verify its Ed25519 witness signatures and report the
       model as mirror-attested.
 - [ ] End-to-end demo: magnet → quarantine → OMS verify → read-only store.
