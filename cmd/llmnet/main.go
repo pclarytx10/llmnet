@@ -363,12 +363,24 @@ func cmdInstall(args []string) error {
 		return err
 	}
 	path, err := s.Install(dir, r)
+	tier := r.Tier
 	if errors.Is(err, store.ErrAlreadyInstalled) {
-		fmt.Fprintln(os.Stderr, "already installed")
+		// Same files are already installed: record this signature, and
+		// move the model up a tier if it is stronger. No new download.
+		rec, aerr := s.AddSignature(r)
+		switch {
+		case aerr == nil:
+			fmt.Fprintf(os.Stderr, "already installed; upgraded to %s without a new download\n", rec.Tier)
+		case errors.Is(aerr, store.ErrNotUpgraded):
+			fmt.Fprintf(os.Stderr, "already installed as %s; signature recorded\n", rec.Tier)
+		default:
+			return aerr
+		}
+		tier = rec.Tier
 	} else if err != nil {
 		return err
 	}
-	return printJSON(map[string]string{"model_id": r.ModelID, "path": path, "tier": r.Tier})
+	return printJSON(map[string]string{"model_id": r.ModelID, "path": path, "tier": tier})
 }
 
 // confirm asks on the controlling terminal, never stdin, so a pipe or an

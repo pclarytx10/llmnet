@@ -44,6 +44,75 @@ type Receipt struct {
 	Files       []modelid.File `json:"files"`
 	SizeBytes   int64          `json:"size_bytes"`
 	InstalledAt time.Time      `json:"installed_at"`
+	// Signatures lists every verified signature over these files, oldest
+	// first. Tier, Source and Signer above reflect the strongest one.
+	Signatures []SignatureRecord `json:"signatures,omitempty"`
+}
+
+// SignatureRecord is one verified signature over an installed model.
+type SignatureRecord struct {
+	Tier       string    `json:"tier"`
+	Source     string    `json:"source"`
+	Signer     string    `json:"signer"`
+	VerifiedAt time.Time `json:"verified_at"`
+}
+
+// TierRank orders trust tiers; higher is stronger.
+func TierRank(tier string) int {
+	switch tier {
+	case "publisher_signed":
+		return 2
+	case "mirror_attested":
+		return 1
+	}
+	return 0
+}
+
+// ErrNotUpgraded is returned when a model is already installed with an
+// equal or stronger signature.
+var ErrNotUpgraded = errors.New("already installed with an equal or stronger signature")
+
+// AddSignature records a new verified signature for an installed model,
+// after re-hashing the installed files against r.Files. If the new
+// signature is a stronger tier, the model moves up to it without a new
+// download. It returns ErrNotUpgraded if the tier did not rise (the
+// signature is still recorded).
+func (s *Store) AddSignature(r Receipt) (*Receipt, error) {
+	_, cur, err := s.Path(r.ModelID)
+	if err != nil {
+		return nil, err
+	}
+	id, err := modelid.ID(r.Files)
+	if err != nil || id != r.ModelID {
+		return nil, fmt.Errorf("signature's file list does not match model %s", r.ModelID)
+	}
+	if err := s.Verify(r.ModelID); err != nil {
+		return nil, fmt.Errorf("installed files changed: %w", err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, sig := range cur.Signatures {
+		if sig.Source == r.Source && sig.Signer == r.Signer {
+			return cur, ErrNotUpgraded
+		}
+	}
+	cur.Signatures = append(cur.Signatures, SignatureRecord{r.Tier, r.Source, r.Signer, now})
+	upgraded := TierRank(r.Tier) > TierRank(cur.Tier)
+	if upgraded {
+		cur.Tier, cur.Source, cur.Signer = r.Tier, r.Source, r.Signer
+		if r.Name != "" {
+			cur.Name = r.Name
+		}
+		if r.License != "" {
+			cur.License = r.License
+		}
+	}
+	if err := writeJSONAtomic(s.receiptPath(r.ModelID), cur); err != nil {
+		return nil, err
+	}
+	if !upgraded {
+		return cur, ErrNotUpgraded
+	}
+	return cur, nil
 }
 
 // ErrAlreadyInstalled is returned, with the path, when the model ID is
@@ -164,6 +233,7 @@ func (s *Store) Install(srcDir string, r Receipt) (string, error) {
 	r.Files = staged
 	r.SizeBytes = size
 	r.InstalledAt = time.Now().UTC().Truncate(time.Second)
+	r.Signatures = []SignatureRecord{{r.Tier, r.Source, r.Signer, r.InstalledAt}}
 	if err := writeJSONAtomic(s.receiptPath(id), r); err != nil {
 		return final, fmt.Errorf("installed, but writing the receipt failed: %w", err)
 	}

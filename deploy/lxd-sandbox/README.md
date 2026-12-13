@@ -15,6 +15,8 @@ so the sandbox can reach the internet but nothing on the local network.
 
 ## Create or update
 
+Replace `<lxd-host>` with the SSH name of your LXD host.
+
 ```bash
 git bundle create deploy/lxd-sandbox/llmnet.bundle HEAD
 scp -r deploy/lxd-sandbox <lxd-host>:~/llmnet-sandbox

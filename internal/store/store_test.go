@@ -194,3 +194,34 @@ func openStore(t *testing.T) *Store {
 	t.Cleanup(func() { makeWritable(root) })
 	return s
 }
+
+func TestTierUpgradeWithoutDownload(t *testing.T) {
+	s := openStore(t)
+	q, r := quarantine(t, goodModel())
+	if _, err := s.Install(q, r); err != nil {
+		t.Fatal(err)
+	}
+	pub := r
+	pub.Tier, pub.Source, pub.Signer = "publisher_signed", "oms", "key sha256:abcd"
+	got, err := s.AddSignature(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Tier != "publisher_signed" || len(got.Signatures) != 2 {
+		t.Fatalf("receipt %+v", got)
+	}
+	// A weaker signature is recorded but doesn't lower the tier.
+	w := r
+	w.Signer = "another-witness"
+	got, err = s.AddSignature(w)
+	if !errors.Is(err, ErrNotUpgraded) || got.Tier != "publisher_signed" || len(got.Signatures) != 3 {
+		t.Fatalf("weaker signature: %v %+v", err, got)
+	}
+	// A signature over different files is refused.
+	bad := pub
+	bad.Files = append([]modelid.File(nil), r.Files...)
+	bad.Files[0].SHA256 = strings.Repeat("e", 64)
+	if _, err := s.AddSignature(bad); err == nil {
+		t.Fatal("signature over other files accepted")
+	}
+}
