@@ -78,7 +78,26 @@ or from the files on disk.
       installs the same files as `mirror_attested` first; `llmnet attest`
       then upgrades it to `publisher_signed` with no new download. A real
       publisher signature is still an outreach task.
-- [ ] Throughput numbers on a multi-GB model.
+- [x] Throughput on a multi-GB model, 2026-12-13 in the sandbox
+      (16 vCPU, ZFS): Qwen/Qwen3-4B from its OpenFace `.torrent`, 8.06 GB
+      in 13 files, one swarm seeder plus OpenFace and Hugging Face web
+      seeds.
+
+      | Step | Time | Notes |
+      |---|---|---|
+      | Fetch to quarantine | 147 s | 55 MB/s (440 Mbit/s); 32 s user, 69 s sys CPU |
+      | Install (witness check, hash, move, re-hash in staging, header checks) | 9.3 s | Two hashing passes over 8 GB |
+      | `path --verify` (re-hash installed files) | 4.6 s | 1.75 GB/s, the same as `sha256sum` (4.6 s) |
+
+      The download, not verification, sets the pace: checking costs about
+      6% of the fetch time. Follow-ups:
+      - **Memory:** the fetch peaked at 3.9 GB RSS with plain file
+        storage. Find out what holds it (likely web seed or piece
+        buffers) and cap it before Phase 1.
+      - **Sources:** which of the peer and two web seeds served the bytes
+        is not reported yet (the open item above).
+      - **Baseline:** compare with a direct download from the Hugging
+        Face web seed to see how much the swarm adds.
 - [x] Sidecar protocol: gRPC, decided 2026-12-13. Over a socket pair passed at launch (no socket file), control messages only (bytes go straight to quarantine), pinned and scanned dependencies. See *Plug-in boundary* in `design.md`.
 
 ## Try it
