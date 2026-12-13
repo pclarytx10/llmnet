@@ -63,4 +63,4 @@ Rust: tokio, iroh, rustls, arti-client, blake3, RustCrypto ML-KEM and ML-DSA, an
 
 ## License
 
-Planned: Apache-2.0.
+[Apache-2.0](LICENSE)
