@@ -189,7 +189,7 @@ llmnet doesn't depend on any single transport. The core asks a back end for file
 
 ### Model identity and storage
 
-- A model is identified by the digest of its OMS signature bundle, which lists the SHA-256 of every file. Infohashes and BLAKE3 roots are only transport hints.
+- A model is identified by its model ID, the SHA-256 of its canonical file list. Infohashes and BLAKE3 roots are only transport hints.
 - The local store dedupes across models: whole files for BitTorrent, chunks for the native back end.
 - Models are assembled into normal files (safetensors, GGUF) by reflink or hard link, so inference tools read ordinary files.
 - Seeding is opt-in, within disk and bandwidth limits the user sets.
@@ -273,11 +273,26 @@ Names and trust live in three separate layers. A transparency log records what w
 - A name resolves to a model ID through a signed record from that publisher (BEP 46 mutable DHT item) that is also logged. The log entry is what makes it trusted.
 - Handles aren't globally unique. A trust list maps handles to publisher keys, much like a package repository's signing keys.
 
+### Trust tiers
+
+Every model is placed in one of three tiers, and every search result, approval prompt and `inspect_model` response shows the tier. Few labs sign their releases in the OMS format yet, so the mirror-attested tier gives the network useful models from day one without pretending they're publisher-signed.
+
+| Tier | What it proves | Who signs | Default for agents |
+| --- | --- | --- | --- |
+| **Publisher-signed** | The model's publisher released exactly these files | The publisher: a Sigstore keyless identity bound to its org, or a key on a trust list | Can install after human approval |
+| **Mirror-attested** | A trusted witness checked that these files match a specific upstream commit (for example, Hugging Face `repo@commit`) | A witness on the user's trust list: an llmnet witness, or OpenFace's witnesses through an adapter | Blocked unless the policy allows `mirror_attested`. Results are flagged |
+| **Unverified** | Only that the files match their hashes | Nobody trusted | Never installed by agents. A human can override in `any` mode |
+
+- **Same files, many signatures.** A model ID covers only the files, so a publisher signature and several mirror attestations can all point at the same model ID. When a publisher later signs a mirrored model, the model moves up a tier with no re-download.
+- **What mirror attestation doesn't prove.** It inherits the upstream account's risk. If a Hugging Face account is compromised, a witness faithfully attests the bad files. The approval prompt says so.
+- **llmnet witnesses** sign the same two documents a publisher would: an OMS bundle signed with the witness's key, plus a metadata attestation with `"attestation": "mirror"` and the upstream commit. Witness signatures go to the llmnet log like any other.
+- **OpenFace adapter.** OpenFace manifests carry Ed25519 witness attestations over per-file SHA-256 digests. If the user's trust list includes OpenFace's witness keys, the adapter checks those signatures and maps the files to a model ID at the mirror-attested tier. It doesn't trust the OpenFace catalog for anything else.
+
 ### Trust lists
 
 - A trust list is a signed document listing publisher keys, with optional notes such as "official upstream" or "community quantizer". It can also list specific manifests to block.
 - Users subscribe to one or more lists. The client ships with a default list kept by project maintainers. It covers upstream labs with verified bindings and a few well-known quantizers.
-- Install policies: `trusted-only` (the default for agents), `warn` and `any`.
+- Install policies set a minimum trust tier: `publisher_signed` (the default for agents), `mirror_attested`, or `any` (humans only).
 - Lists are themselves logged, so changes to them are public.
 
 ## Model manifest format
@@ -287,7 +302,7 @@ A model version is described by two signed documents, both in standard in-toto a
 1. **OMS signature bundle (`model.sig`).** This is produced by OpenSSF Model Signing, unchanged. Its in-toto statement lists every file and its SHA-256 digest. Anyone can verify it with the stock `model_signing verify` tool, without llmnet.
 2. **llmnet metadata attestation (`llmnet.intoto.json`).** This is a DSSE-signed in-toto statement that carries what OMS doesn't: license, provenance, model facts and web seeds. Its subject is the digest of the OMS bundle, so the two can't be separated. It is signed by the same identity.
 
-The model's identity is the digest of the OMS bundle. A client trusts nothing about a model that isn't in one of these two documents.
+A model's **model ID** is the SHA-256 of its canonical file list: each file's path and SHA-256, sorted by path, exactly as in the OMS `resources` list. Signatures attach to a model ID, so a publisher signature and mirror attestations can cover the same files (see Trust tiers). A client trusts nothing about a model that isn't in a signed document covering its model ID.
 
 ### OMS signature bundle (abridged)
 
@@ -348,11 +363,11 @@ The `transport` block is a set of hints only. Integrity always comes from the OM
 
 ### Validation rules
 
-- Both documents must verify against the same signer identity. That identity must meet the user's trust policy and appear in Rekor or a trusted llmnet log.
+- Both documents must verify against the same signer identity. That identity sets the trust tier: a trusted publisher gives *publisher-signed*, a trusted witness gives *mirror-attested*. It must also appear in Rekor or a trusted llmnet log.
 - Every file in the OMS `resources` list must match on disk after download. A file present on disk but missing from the list fails the install.
 - `format` must be `safetensors` or `gguf`. Models containing `.bin`, `.pt`, `.pkl`, `.py` or any other executable files are rejected.
 - Only these other files are allowed: `config.json`, `tokenizer.json`, `tokenizer_config.json`, `generation_config.json`, chat templates, `LICENSE` and `README.md`. Each has a size limit.
-- **Derived models** (quantizations, fine-tunes, merges) must set `derived_from` to the parent's OMS bundle digest. They must also set `transform`, for example `{"tool": "llama.cpp quantize", "version": "b6123", "params": "Q4_K_M"}`, so anyone can rebuild the model and check the result.
+- **Derived models** (quantizations, fine-tunes, merges) must set `derived_from` to the parent's model ID. They must also set `transform`, for example `{"tool": "llama.cpp quantize", "version": "b6123", "params": "Q4_K_M"}`, so anyone can rebuild the model and check the result.
 - Chat templates (Jinja) are treated as untrusted. Inference tools must render them in a sandbox, which is a known risk in llama.cpp and transformers.
 - If OMS later adds model-card predicates to its own statement, llmnet will move matching fields there and keep the attestation for the rest.
 
@@ -364,11 +379,11 @@ The MCP server runs locally next to the daemon. It gives agents structured, type
 
 ### Tools
 
-A *model ID* is the SHA-256 digest of a model's OMS signature bundle.
+A *model ID* is the SHA-256 of a model's canonical file list (see Model manifest format). Every result carries its trust tier.
 
 | Tool | Inputs | Returns | Side effects |
 | --- | --- | --- | --- |
-| `search_models` | query, filters: architecture, max parameters, max size GB, format, quantization, license, task, `trusted_only` (default true) | List of model summaries: name, version, publisher, trust status, size, format, license, model ID | None |
+| `search_models` | query, filters: architecture, max parameters, max size GB, format, quantization, license, task, `min_tier` (default from policy: `publisher_signed`) | List of model summaries: name, version, publisher, trust tier, size, format, license, model ID | None |
 | `inspect_model` | name or model ID | Full manifest fields, trust path, log inclusion status, provenance chain, peer and seeder count, estimated download time | None |
 | `check_fit` | model ID, optional target device | Whether it fits in local VRAM and RAM at its quantization, and the disk space needed | None (reads hardware info) |
 | `install_model` | model ID, destination (default: managed store), `dry_run` | A job ID, plus the confirmation prompt shown to the user | Downloads after the user confirms |
@@ -382,7 +397,7 @@ A *model ID* is the SHA-256 digest of a model's OMS signature bundle.
 
 1. **No free text from publishers goes into tool results.** Model cards are summarized into fixed fields such as license, intended use and languages, and stay readable only through the human UI. A `card_url` field lets a person open it.
 2. **Fields that might contain text are fenced.** Names and descriptions are length-limited, stripped of control characters, and marked as `untrusted_text` in the schema.
-3. **Every install is confirmed by a person**, outside the agent. The confirmation shows the name, publisher, trust path, size and license, through the OS notification system or the client UI. It is never a tool result the agent can answer.
+3. **Every install is confirmed by a person**, outside the agent. The confirmation shows the name, trust tier, publisher or witness, trust path, size and license, through the OS notification system or the client UI. It is never a tool result the agent can answer.
 4. **Policy file.** `~/.config/llmnet/policy.toml` can allow automatic installs only from specific trust lists, below a size limit and under specific licenses. Agents can't edit it through MCP.
 5. **Never runs code.** No tool runs a script, sets up a Python environment, or follows `trust_remote_code`.
 6. **Rate limits and audit log.** Every MCP call is logged locally with the requesting client's name.
@@ -474,7 +489,7 @@ The MVP is Phase 1: a coding agent installs a publisher-signed model from existi
 flowchart LR
     p0["<b>Phase 0 · Spike</b><br/>OpenFace swarm interop<br/>OMS verify in Go<br/>Go core + MCP skeleton"]
     gA{{"Gate A:<br/>signed model installed<br/>from an OpenFace swarm"}}
-    p1["<b>Phase 1 · Agent MVP</b><br/>MCP server<br/>Install pipeline<br/>BitTorrent v2 + web seeds<br/>Static default trust list"]
+    p1["<b>Phase 1 · Agent MVP</b><br/>MCP server<br/>Install pipeline<br/>BitTorrent v2 + web seeds<br/>Static default trust list<br/>Mirror-attested tier"]
     gB{{"Gate B:<br/>security review"}}
     p2["<b>Phase 2 · Trust</b><br/>llmnet log + witnesses<br/>Trust and block lists<br/>Rekor checks<br/>Publisher tooling"]
     gC{{"Gate C:<br/>two independent<br/>log operators"}}
@@ -509,4 +524,5 @@ Each gate is a go or no-go review.
 - [ ] **Legal review** of seeder liability, export controls and EU AI Act distributor duties.
 - [ ] **Post-quantum publisher signatures.** OMS and Sigstore don't offer ML-DSA yet. Track Sigstore's post-quantum work, and decide whether to add an optional ML-DSA co-signature in the metadata attestation before then.
 - [ ] **Reliance on public Sigstore.** Keyless signing depends on Fulcio and Rekor, which the Linux Foundation runs. Decide whether llmnet logs should mirror or witness Rekor checkpoints.
+- [ ] **Who runs the first llmnet witness?** The mirror-attested tier needs at least one witness at MVP, and two independent ones by Phase 2.
 - [ ] **Signals for backdoored or poisoned models.** Is there anything practical beyond provenance? Track research on weight scanning and behavioural evals.

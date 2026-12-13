@@ -1,0 +1,4 @@
+/llmnet
+/quarantine/
+*.torrent.db*
+.torrent.bolt.db

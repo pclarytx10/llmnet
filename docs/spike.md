@@ -1,0 +1,60 @@
+# Phase 0 spike
+
+Status: in progress · December 2026
+
+Phase 0 proves the riskiest assumptions before the MVP: that a Go core can
+verify OpenSSF Model Signing (OMS) bundles, and that it can fetch the same
+files from BitTorrent swarms, including OpenFace's, without trusting the
+swarm.
+
+**Gate A:** the Go core verifies an OMS-signed model and installs it from an
+OpenFace swarm, end to end.
+
+## What exists
+
+| Piece | Package | State |
+| --- | --- | --- |
+| Model ID | `internal/modelid` | Done. Hashes a directory, rejects symlinks and path tricks |
+| OMS verification (key-based) | `internal/oms` | Done for ECDSA P-256/384/521 and Ed25519 keys, standard library only. Checks the DSSE signature, statement and predicate types, then requires the files on disk to match the signed list exactly |
+| BitTorrent back end | `internal/fetch` | Downloads a magnet link into a quarantine directory with anacrolix/torrent. Tested against a local seeder |
+| MCP server | `internal/mcpserver` | Stdio server with the read-only `model_id` and `verify_model` tools |
+| CLI | `cmd/llmnet` | `modelid`, `verify`, `fetch`, `mcp`, `version` |
+
+## Model ID
+
+A model ID is the SHA-256 of the canonical file list. Each file contributes
+one line, `<sha256 hex>  <path>\n` (two spaces, as in `sha256sum`), and the
+lines are sorted by path. Paths are relative, slash-separated, and may not
+contain empty, `.` or `..` segments. The per-file digests are the ones OMS
+lists in its `resources`, so the ID can be computed from a verified bundle
+or from the files on disk.
+
+## Still to do for Gate A
+
+- [ ] Check `internal/oms` against a bundle made by the `model_signing`
+      reference tool (see `testdata/README.md`), and confirm how OMS computes
+      its subject digest.
+- [ ] Keyless verification with sigstore-go (Fulcio certificate, Rekor
+      inclusion proof, identity policy).
+- [ ] Fetch a real OpenFace torrent by infohash, ideally a v2 or hybrid one,
+      and map OpenFace's per-file SHA-256 list onto a model ID.
+- [ ] OpenFace adapter: verify its Ed25519 witness signatures and report the
+      model as mirror-attested.
+- [ ] End-to-end demo: magnet → quarantine → OMS verify → read-only store.
+- [ ] Throughput numbers on a multi-GB model.
+- [ ] Decide the sidecar protocol (gRPC or framed stdio) for Phase 3.
+
+## Try it
+
+```bash
+go build ./cmd/llmnet
+./llmnet modelid path/to/model
+./llmnet verify --bundle model.sig --key key.pub path/to/model
+./llmnet fetch --quarantine ./quarantine 'magnet:?xt=urn:btih:...'
+```
+
+To use the MCP server from Claude Code:
+
+```bash
+claude mcp add llmnet -- /absolute/path/to/llmnet mcp
+```

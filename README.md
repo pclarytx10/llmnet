@@ -32,7 +32,7 @@ Full design: [docs/design.md](docs/design.md), covering the threat model, manife
 | Crypto | TLS 1.3 with X25519 + ML-KEM-768 key exchange wherever llmnet controls the link. Integrity never depends on the link |
 | Anonymity | Three modes: standard, private download, and full onion (seeders also hidden). Tor runs through Arti |
 | Registry | Sigstore Rekor for keyless signatures, plus an append-only llmnet log with witnesses for everything else. No blockchain |
-| Trust | Signed trust lists and block lists that each user subscribes to |
+| Trust | Three tiers: publisher-signed, mirror-attested (a trusted witness checked the files against an upstream commit) and unverified. Signed trust lists and block lists that each user subscribes to set which signers count |
 | Agents | Local-only MCP server that returns typed data and never raw model cards. Installs need a human's approval |
 | Safety | Downloads go to quarantine, are hash- and signature-checked, run through sandboxed format parsers, and then become read-only |
 
@@ -51,10 +51,18 @@ Coding agent ──► MCP server ──► llmnet core (Go)
 
 `search_models` · `inspect_model` · `check_fit` · `install_model` · `install_status` · `verify_model` · `list_installed` · `get_model_path` · `remove_model`
 
+## Status
+
+Phase 0 spike in progress. The Go core can compute model IDs, verify key-signed OpenSSF Model Signing bundles, fetch a torrent into quarantine, and serve two read-only MCP tools. See [docs/spike.md](docs/spike.md).
+
+```bash
+go build ./cmd/llmnet && ./llmnet modelid path/to/model
+```
+
 ## Roadmap
 
 1. **Phase 0, Spike.** Interoperate with OpenFace swarms, verify OMS signatures in Go, and build the skeleton of the core and MCP server. *Gate: a signed model installs from an OpenFace swarm.*
-2. **Phase 1, Agent MVP.** MCP server, install pipeline, BitTorrent v2 and web seeds, and a static default trust list. *Gate: external security review.*
+2. **Phase 1, Agent MVP.** MCP server, install pipeline, BitTorrent v2 and web seeds, a static default trust list, and the mirror-attested tier. *Gate: external security review.*
 3. **Phase 2, Trust.** llmnet log and witnesses, trust and block lists, Rekor checks, and publisher tools. *Gate: two independent log operators.*
 4. **Phase 3, Native.** The Rust sidecar (iroh), chunk dedupe, Tor modes and an external audit. *Then 1.0.*
 
