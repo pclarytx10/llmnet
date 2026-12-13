@@ -22,6 +22,8 @@ Distributed inference or training, a token or incentive layer, hosting closed or
 
 ## Design at a glance
 
+Full design: [docs/design.md](docs/design.md), covering the threat model, manifest format, MCP tool schemas, install pipeline, legal risks and roadmap.
+
 | Layer | Choice |
 | --- | --- |
 | Transport | QUIC (iroh), BLAKE3 verified streaming, and a BitTorrent v2 (BEP 52) bridge |
