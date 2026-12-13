@@ -16,6 +16,7 @@ import (
 	"github.com/pclarytx10/llmnet/internal/modelid"
 	"github.com/pclarytx10/llmnet/internal/netcheck"
 	"github.com/pclarytx10/llmnet/internal/oms"
+	"github.com/pclarytx10/llmnet/internal/openface"
 )
 
 // Version is set by the CLI.
@@ -55,6 +56,10 @@ func New() *mcp.Server {
 		Name:        "verify_model",
 		Description: "Check a local model directory against an OpenSSF Model Signing bundle and a publisher public key. Read-only. Returns typed results only.",
 	}, verifyTool)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "verify_openface_model",
+		Description: "Check a local model directory against a signed OpenFace manifest. Read-only. Verifies the OpenFace witness signature against trusted witness keys and every file's SHA-256, and reports the mirror-attested trust tier. Returns typed fields only; OpenFace summaries and tags are never returned.",
+	}, verifyOpenFaceTool)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "check_network",
 		Description: "Check whether the network is blocking or intercepting the hosts llmnet depends on (catalogs, web seeds, Sigstore). Read-only. Reports a status per host (ok, block_page, tls_intercepted, dns_blocked, unreachable) and advice to pass on to the user. Block page content is never returned.",
@@ -148,5 +153,58 @@ func Verify(dir, bundlePath, keyPath string) (VerifyOutput, error) {
 	// Phase 0 has no trust list, so a valid signature from a key the caller
 	// supplied is reported as "signed" rather than a trust tier.
 	out.Tier = "signed_untrusted_key"
+	return out, nil
+}
+
+type VerifyOpenFaceInput struct {
+	Dir      string `json:"dir" jsonschema:"local model directory"`
+	Manifest string `json:"manifest" jsonschema:"path to the OpenFace manifest JSON"`
+}
+
+// OpenFaceResult is the outcome of checking a directory against an OpenFace
+// manifest. A failed check is a result, not an error.
+type OpenFaceResult struct {
+	Verified    bool               `json:"verified"`
+	Tier        string             `json:"tier"`
+	Problem     string             `json:"problem,omitempty"`
+	Installable bool               `json:"installable"` // false when the model contains pickle files
+	Model       *openface.Attested `json:"model,omitempty"`
+}
+
+func verifyOpenFaceTool(ctx context.Context, _ *mcp.CallToolRequest, in VerifyOpenFaceInput) (*mcp.CallToolResult, OpenFaceResult, error) {
+	out, err := VerifyOpenFace(in.Dir, in.Manifest, openface.DefaultWitnesses)
+	return nil, out, err
+}
+
+// VerifyOpenFace checks dir against an OpenFace manifest signed by one of
+// the trusted witnesses.
+func VerifyOpenFace(dir, manifestPath string, trusted []openface.Witness) (OpenFaceResult, error) {
+	out := OpenFaceResult{Tier: "unverified"}
+	raw, err := os.ReadFile(manifestPath)
+	if err != nil {
+		return out, err
+	}
+	m, err := openface.Parse(raw)
+	if err != nil {
+		return out, fmt.Errorf("parse manifest: %w", err)
+	}
+	onDisk, err := modelid.HashDir(dir, modelid.DefaultIgnore)
+	if err != nil {
+		return out, err
+	}
+	a, err := openface.Verify(m, trusted, modelid.DefaultIgnore)
+	if err != nil {
+		out.Problem = err.Error()
+		return out, nil
+	}
+	if err := oms.CheckFiles(a.Files, onDisk); err != nil {
+		out.Problem = err.Error()
+		return out, nil
+	}
+	out.Verified, out.Tier, out.Model = true, a.Tier, a
+	out.Installable = !a.Pickle
+	if a.Pickle {
+		out.Problem = "model contains pickle files, which llmnet does not install"
+	}
 	return out, nil
 }

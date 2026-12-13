@@ -17,6 +17,7 @@ import (
 	"github.com/pclarytx10/llmnet/internal/mcpserver"
 	"github.com/pclarytx10/llmnet/internal/modelid"
 	"github.com/pclarytx10/llmnet/internal/netcheck"
+	"github.com/pclarytx10/llmnet/internal/openface"
 )
 
 const version = "0.0.0-spike"
@@ -26,6 +27,7 @@ const usage = `llmnet (Phase 0 spike)
 Usage:
   llmnet modelid <dir>
   llmnet verify --bundle model.sig --key key.pub <dir>
+  llmnet verify-openface --manifest manifest.json [--witness name=hexkey]... <dir>
   llmnet fetch [--quarantine DIR] [--timeout 30m] [--no-netcheck] <magnet | file.torrent>
   llmnet netcheck [host...]   detect blocking or interception of hosts
   llmnet mcp            run the MCP server on stdio
@@ -45,6 +47,8 @@ func main() {
 		err = cmdModelID(os.Args[2:])
 	case "verify":
 		err = cmdVerify(os.Args[2:])
+	case "verify-openface":
+		err = cmdVerifyOpenFace(os.Args[2:])
 	case "fetch":
 		err = cmdFetch(ctx, os.Args[2:])
 	case "netcheck":
@@ -184,6 +188,49 @@ func cmdNetcheck(ctx context.Context, args []string) error {
 	}
 	if blocked {
 		os.Exit(4)
+	}
+	return nil
+}
+
+type witnessFlags []openface.Witness
+
+func (w *witnessFlags) String() string { return fmt.Sprint(len(*w), " witnesses") }
+func (w *witnessFlags) Set(v string) error {
+	name, key, ok := strings.Cut(v, "=")
+	if !ok || name == "" {
+		return fmt.Errorf("want name=hexkey, got %q", v)
+	}
+	k, err := openface.ParseKey(key)
+	if err != nil {
+		return err
+	}
+	*w = append(*w, openface.Witness{Name: name, PublicKey: k})
+	return nil
+}
+
+func cmdVerifyOpenFace(args []string) error {
+	fs := flag.NewFlagSet("verify-openface", flag.ExitOnError)
+	manifest := fs.String("manifest", "", "OpenFace manifest JSON (bare or as the catalog API returns it)")
+	var witnesses witnessFlags
+	fs.Var(&witnesses, "witness", "trusted witness as name=hexkey (repeatable); default: OpenFace's two pinned witness keys")
+	fs.Parse(args)
+	if fs.NArg() != 1 || *manifest == "" {
+		return fmt.Errorf("usage: llmnet verify-openface --manifest manifest.json [--witness name=hexkey]... <dir>")
+	}
+	trusted := []openface.Witness(witnesses)
+	if len(trusted) == 0 {
+		trusted = openface.DefaultWitnesses
+		fmt.Fprintln(os.Stderr, "note: trusting OpenFace's pinned witness keys (openface-epyc-datasets, openface-witness-1)")
+	}
+	out, err := mcpserver.VerifyOpenFace(fs.Arg(0), *manifest, trusted)
+	if err != nil {
+		return err
+	}
+	if err := printJSON(out); err != nil {
+		return err
+	}
+	if !out.Verified {
+		os.Exit(3)
 	}
 	return nil
 }
