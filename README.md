@@ -55,6 +55,17 @@ Coding agent ──► MCP server ──► Local daemon ──► Peers / DHT /
 3. **Phase 2, Trust.** Transparency log, trust lists, MCP server and install pipeline. *Gate: external security review.*
 4. **Phase 3, Anonymity.** Arti transport, private download mode, opt-in onion seeding. *Then: 1.0.*
 
+## Related projects
+
+- **[OpenFace](https://github.com/openface-ai/openface)** shares model archives over BitTorrent v2 and web seeds. It overlaps most with llmnet, and we may build on it.
+- **[llama.garden](https://www.reddit.com/r/LocalLLaMA/comments/1v2glcx/torrents_arrived/)** publishes torrents pinned to Hugging Face commits.
+- **[sigstore/model-transparency](https://github.com/sigstore/model-transparency)** is OpenSSF's model-signing library. We plan to reuse its signature format.
+- **[iroh-blobs](https://docs.iroh.computer/protocols/blobs.md)** is the candidate transport, with BLAKE3 verified streaming.
+- **[DeHug](https://pypi.org/project/dehug/)** pairs IPFS storage with a smart-contract registry.
+- **[ollama-mcp](https://github.com/rawveg/ollama-mcp)** lets agents manage models through a central hub.
+
+None of these combines P2P distribution with signed provenance and agent installs that require human approval. See [docs/design.md](docs/design.md#related-projects) for the full comparison.
+
 ## Security caveat
 
 Hashes and signatures prove *who* published a model and that the bytes weren't changed. They do **not** prove that the weights are free of backdoors. Rely on publisher trust, provenance back to a source you trust, and outside evaluations.

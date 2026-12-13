@@ -42,6 +42,52 @@ Today almost all open-weight models come from one place, the Hugging Face Hub. T
 
 What's new here is the combination of three things: chunk-level deduplication across model variants, a trust layer that records provenance, and an MCP interface safe enough to hand to an autonomous agent.
 
+## Related projects
+
+A December 2026 scan found several projects that share LLM weights over BitTorrent or IPFS. None also checks who published a model and offers a safe way for agents to install one. OpenFace overlaps most and is a candidate to work with rather than compete against.
+
+### LLM weights over BitTorrent
+
+| Project | What it does | Status (Dec 2026) | Gap llmnet fills |
+| --- | --- | --- | --- |
+| [OpenFace](https://github.com/openface-ai/openface) | BitTorrent v2 swarms plus HTTP web seeds. A central service holds manifests and indexes. Data is checked with SHA-256 Merkle hashes | MIT, ~400 stars, active | Checks that files arrived intact, not who published them. No signing, trust lists or MCP |
+| [llama.garden](https://www.reddit.com/r/LocalLLaMA/comments/1v2glcx/torrents_arrived/) | Torrents plus web seeds, each tied to a specific Hugging Face commit | Announced July 2026 | No registry, signing or agent access |
+| [LlamaTor](https://github.com/Nondzu/LlamaTor) | Shares models over BitTorrent | No commits since January 2025 | Inactive |
+| [hf-torrent](https://pypi.org/project/hf-torrent) | Downloads Hugging Face models over BitTorrent using aria2c | No releases since 2024 | Inactive |
+| [Weightless](https://github.com/iksnerd/weightless) | Go BitTorrent v1+v2 tracker, CLI and library | Early | Transport only |
+| [ossllms](https://pypi.org/project/ossllms/) | SDK and CLI for a torrent-based model preservation network | Unclear | No provenance layer |
+
+### Decentralized model hubs
+
+| Project | Approach | Status |
+| --- | --- | --- |
+| [DeHug](https://pypi.org/project/dehug/) | IPFS/Filecoin storage with a smart-contract registry and a Transformers-like SDK | Hackathon stage |
+| [SiaHub](https://forum.sia.tech/t/large-grant-siahub-a-hugging-face-compatible-model-hub-backed-by-sia/1099) | Hugging Face-compatible hub backed by the Sia network | Grant proposal |
+| [OpenGradient model hub](https://www.theblock.co/amp/post/322677/opengradient-launches-decentralized-ai-model-hub-challenging-traditional-platforms) | P2P storage of weights and metadata | Launched; adoption unclear |
+| [from-ipfs](https://pypi.org/project/from-ipfs/), [transformers-ipfs](https://pypi.org/project/transformers-ipfs/) | Load models through `ipfs://` URIs | Small libraries |
+
+### Building blocks to reuse
+
+- **[sigstore/model-transparency](https://github.com/sigstore/model-transparency)** is the OpenSSF model-signing library. It reached v1.0 in April 2025, records signatures in the Rekor transparency log, and is actively maintained. Base the manifest signature format on it rather than inventing one.
+- **[iroh-blobs](https://docs.iroh.computer/protocols/blobs.md)** provides BLAKE3 verified streaming, range downloads and resumption. iroh promotes it for [distributed AI](https://iroh.computer/solutions/distributed-ai), and Nous Research's Psyche uses it.
+- **[Dragonfly](https://github.com/dragonflyoss/dragonfly)** is a CNCF project that speeds up model downloads with P2P inside a cluster. It is a useful design reference, but it isn't a public network.
+
+### MCP servers for local models
+
+[ollama-mcp](https://github.com/rawveg/ollama-mcp), [LM Studio MCP Bridge](https://glama.ai/mcp/servers/ozwei/lmstudio-mcp-bridge) and [Local AI MCP](https://glama.ai/mcp/servers/pvmnw7aink) let agents search for, pull and manage models. All of them wrap central hubs. None downloads over P2P, verifies signatures or requires a person to approve installs.
+
+### Out of scope but adjacent
+
+[SwarmLLM](https://github.com/enapt/SwarmLLM) and [Petals](https://github.com/bigscience-workshop/petals) split inference across many machines. That is a non-goal here.
+
+### What this changes in the plan
+
+1. Contact OpenFace before Phase 0. Its swarm roughly matches the Phase 1 goals, so llmnet could add the trust and agent layers on top of it.
+2. Adopt the OpenSSF model-signing format for manifest signatures.
+3. Lead with what no one else offers: signed provenance, trust lists and agent-safe installs.
+
+Status and star counts were checked on GitHub on 2026-12-13. The other details come from project pages and news posts, and none of the software has been tested.
+
 ## Threat model
 
 The most likely serious attack is a malicious or backdoored model that an agent installs on a developer's machine. Network surveillance is real, but it ranks second.
