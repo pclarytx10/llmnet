@@ -34,6 +34,7 @@ Usage:
   llmnet verify --bundle model.sig --key key.pub <dir>
   llmnet verify-openface --manifest manifest.json [--witness name=hexkey]... <dir>
   llmnet install (--openface-manifest m.json | --bundle model.sig --key key.pub) [--yes] <quarantine-dir>
+  llmnet attest (--openface-manifest m.json | --bundle model.sig --key key.pub)
   llmnet list
   llmnet path [--verify] <model-id>
   llmnet fetch [--quarantine DIR] [--timeout 30m] [--no-netcheck] <magnet | file.torrent>
@@ -59,6 +60,8 @@ func main() {
 		err = cmdVerifyOpenFace(os.Args[2:])
 	case "install":
 		err = cmdInstall(os.Args[2:])
+	case "attest":
+		err = cmdAttest(os.Args[2:])
 	case "list":
 		err = cmdList()
 	case "path":
@@ -277,56 +280,9 @@ func cmdInstall(args []string) error {
 		return err
 	}
 
-	var r store.Receipt
-	if *ofManifest != "" {
-		raw, err := os.ReadFile(*ofManifest)
-		if err != nil {
-			return err
-		}
-		m, err := openface.Parse(raw)
-		if err != nil {
-			return err
-		}
-		trusted := []openface.Witness(witnesses)
-		if len(trusted) == 0 {
-			trusted = openface.DefaultWitnesses
-		}
-		a, err := openface.Verify(m, trusted, modelid.DefaultIgnore)
-		if err != nil {
-			return fmt.Errorf("not installed: %w", err)
-		}
-		r = store.Receipt{ModelID: a.ModelID, Tier: a.Tier, Source: "openface", Name: a.RepoID,
-			Revision: a.Revision, Upstream: a.Upstream, Signer: "witness " + a.Witness, License: a.License, Files: a.Files}
-	} else {
-		if *key == "" {
-			return fmt.Errorf("--bundle needs --key")
-		}
-		b, err := os.ReadFile(*bundle)
-		if err != nil {
-			return err
-		}
-		kb, err := os.ReadFile(*key)
-		if err != nil {
-			return err
-		}
-		pub, err := oms.ParsePublicKey(kb)
-		if err != nil {
-			return err
-		}
-		st, err := oms.VerifyWithKey(b, pub)
-		if err != nil {
-			return fmt.Errorf("not installed: %w", err)
-		}
-		files, err := st.Files()
-		if err != nil {
-			return fmt.Errorf("not installed: %w", err)
-		}
-		id, err := modelid.ID(files)
-		if err != nil {
-			return err
-		}
-		r = store.Receipt{ModelID: id, Tier: "publisher_signed", Source: "oms",
-			Signer: "key sha256:" + keyFingerprint(kb), Files: files}
+	r, err := signedReceipt(*ofManifest, *bundle, *key, witnesses)
+	if err != nil {
+		return err
 	}
 	if err := oms.CheckFiles(r.Files, onDisk); err != nil {
 		return fmt.Errorf("not installed: files do not match the signature: %w", err)
@@ -450,4 +406,94 @@ func cmdPath(args []string) error {
 	}
 	fmt.Println(p)
 	return nil
+}
+
+// signedReceipt verifies an OpenFace manifest or an OMS bundle and returns
+// the signed file list and signer as a receipt.
+func signedReceipt(ofManifest, bundle, key string, witnesses witnessFlags) (store.Receipt, error) {
+	var r store.Receipt
+	if ofManifest != "" {
+		raw, err := os.ReadFile(ofManifest)
+		if err != nil {
+			return r, err
+		}
+		m, err := openface.Parse(raw)
+		if err != nil {
+			return r, err
+		}
+		trusted := []openface.Witness(witnesses)
+		if len(trusted) == 0 {
+			trusted = openface.DefaultWitnesses
+		}
+		a, err := openface.Verify(m, trusted, modelid.DefaultIgnore)
+		if err != nil {
+			return r, fmt.Errorf("not installed: %w", err)
+		}
+		r = store.Receipt{ModelID: a.ModelID, Tier: a.Tier, Source: "openface", Name: a.RepoID,
+			Revision: a.Revision, Upstream: a.Upstream, Signer: "witness " + a.Witness, License: a.License, Files: a.Files}
+	} else {
+		if key == "" {
+			return r, fmt.Errorf("--bundle needs --key")
+		}
+		b, err := os.ReadFile(bundle)
+		if err != nil {
+			return r, err
+		}
+		kb, err := os.ReadFile(key)
+		if err != nil {
+			return r, err
+		}
+		pub, err := oms.ParsePublicKey(kb)
+		if err != nil {
+			return r, err
+		}
+		st, err := oms.VerifyWithKey(b, pub)
+		if err != nil {
+			return r, fmt.Errorf("not installed: %w", err)
+		}
+		files, err := st.Files()
+		if err != nil {
+			return r, fmt.Errorf("not installed: %w", err)
+		}
+		id, err := modelid.ID(files)
+		if err != nil {
+			return r, err
+		}
+		r = store.Receipt{ModelID: id, Tier: "publisher_signed", Source: "oms",
+			Signer: "key sha256:" + keyFingerprint(kb), Files: files}
+	}
+	return r, nil
+}
+
+// cmdAttest adds a signature to an installed model, checking it against
+// the installed files. A stronger tier upgrades the model with no download.
+func cmdAttest(args []string) error {
+	fs := flag.NewFlagSet("attest", flag.ExitOnError)
+	ofManifest := fs.String("openface-manifest", "", "OpenFace manifest JSON")
+	bundle := fs.String("bundle", "", "OMS signature bundle")
+	key := fs.String("key", "", "publisher public key (PEM) for --bundle")
+	var witnesses witnessFlags
+	fs.Var(&witnesses, "witness", "trusted OpenFace witness as name=hexkey (repeatable)")
+	fs.Parse(args)
+	if fs.NArg() != 0 || (*ofManifest == "") == (*bundle == "") {
+		return fmt.Errorf("usage: llmnet attest (--openface-manifest m.json | --bundle model.sig --key key.pub)")
+	}
+	r, err := signedReceipt(*ofManifest, *bundle, *key, witnesses)
+	if err != nil {
+		return err
+	}
+	s, err := openStore()
+	if err != nil {
+		return err
+	}
+	rec, err := s.AddSignature(r)
+	switch {
+	case errors.Is(err, store.ErrNotUpgraded):
+		fmt.Fprintf(os.Stderr, "signature recorded; model stays %s\n", rec.Tier)
+	case err != nil:
+		return err
+	default:
+		fmt.Fprintf(os.Stderr, "upgraded to %s without a new download\n", rec.Tier)
+	}
+	return printJSON(map[string]any{"model_id": rec.ModelID, "tier": rec.Tier, "signatures": rec.Signatures})
 }
