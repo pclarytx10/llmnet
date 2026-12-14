@@ -3,12 +3,12 @@ package inspect
 import (
 	"context"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/pclarytx10/llmnet/internal/store"
 )
 
 // Machine is what this computer has. A zero value means it couldn't be read.
@@ -72,17 +72,7 @@ func Check(r *Report, m Machine) Fit {
 // ThisMachine reads what this computer has, with storeDir's disk.
 func ThisMachine(ctx context.Context, storeDir string) Machine {
 	m := Machine{MemoryBytes: memoryBytes(), UnifiedMemory: runtime.GOOS == "darwin" && runtime.GOARCH == "arm64"}
-	// The store may not exist yet: ask about the nearest directory that does.
-	var st syscall.Statfs_t
-	for dir := storeDir; ; dir = filepath.Dir(dir) {
-		if err := syscall.Statfs(dir, &st); err == nil {
-			m.FreeDiskBytes = int64(st.Bavail) * int64(st.Bsize)
-			break
-		}
-		if dir == filepath.Dir(dir) {
-			break
-		}
-	}
+	m.FreeDiskBytes = store.FreeBytes(storeDir)
 	if !m.UnifiedMemory {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()

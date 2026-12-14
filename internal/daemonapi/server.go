@@ -407,7 +407,7 @@ func apiError(err error, otherwise codes.Code) error {
 	switch {
 	case errors.Is(err, daemon.ErrNotFound), errors.Is(err, daemon.ErrNotInstalled):
 		code = codes.NotFound
-	case errors.Is(err, daemon.ErrNotPending), errors.Is(err, daemon.ErrMismatch), errors.Is(err, daemon.ErrNotRunning), errors.Is(err, daemon.ErrOtherJob), errors.Is(err, daemon.ErrNotAwaiting), errors.Is(err, daemon.ErrNotYours), errors.Is(err, trust.ErrRefused):
+	case errors.Is(err, daemon.ErrNotPending), errors.Is(err, daemon.ErrMismatch), errors.Is(err, daemon.ErrNotRunning), errors.Is(err, daemon.ErrOtherJob), errors.Is(err, daemon.ErrNotAwaiting), errors.Is(err, daemon.ErrNotYours), errors.Is(err, daemon.ErrNoSpace), errors.Is(err, trust.ErrRefused):
 		code = codes.FailedPrecondition
 	case errors.Is(err, authz.ErrRefused):
 		code = codes.PermissionDenied
