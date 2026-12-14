@@ -132,6 +132,11 @@ type Manager struct {
 
 	asks chan string // waiting jobs to ask about
 
+	// Guarded by mu; they start afresh with the daemon.
+	submitted map[int][]time.Time // new requests by uid
+	prompts   map[string]int      // approval dialogs shown per job
+	reads     map[any]time.Time   // reads recently logged
+
 	mu      sync.Mutex
 	jobs    map[string]*record
 	cancels map[string]context.CancelFunc // approved jobs that are running
@@ -177,7 +182,8 @@ func Open(o Options) (*Manager, error) {
 			return &trust.Rules{Witnesses: witnesses, Licenses: []string{"*"}, MinTier: "mirror_attested"}, nil
 		}
 	}
-	m := &Manager{opts: o, slot: make(chan struct{}, 1), asks: make(chan string, 64), jobs: map[string]*record{}, cancels: map[string]context.CancelFunc{}}
+	m := &Manager{opts: o, slot: make(chan struct{}, 1), asks: make(chan string, 64),
+		submitted: map[int][]time.Time{}, prompts: map[string]int{}, reads: map[any]time.Time{}, jobs: map[string]*record{}, cancels: map[string]context.CancelFunc{}}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	if err := m.load(); err != nil {
 		return nil, err
@@ -234,7 +240,7 @@ func (m *Manager) Submit(req Request, c Caller) (Job, error) {
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	pending := 0
+	pending, own := 0, 0
 	for _, r := range m.jobs {
 		m.expire(r)
 		if r.ModelID == v.attested.ModelID && r.State.active() {
@@ -243,14 +249,22 @@ func (m *Manager) Submit(req Request, c Caller) (Job, error) {
 		}
 		if r.State == StatePending {
 			pending++
+			if r.Submitter == c.UID {
+				own++
+			}
 		}
 	}
-	if pending >= maxPending {
+	if pending >= maxPending || own >= maxPendingPerUser {
 		m.audit("submit_refused", nil, c, ErrBusy.Error())
 		return Job{}, ErrBusy
 	}
 	if _, _, err := m.opts.Store.Path(v.attested.ModelID); err == nil {
 		return Job{}, store.ErrAlreadyInstalled
+	}
+
+	if err := m.underRate(c.UID); err != nil {
+		m.audit("submit_refused", nil, c, err.Error())
+		return Job{}, err
 	}
 
 	var id [8]byte
@@ -324,7 +338,11 @@ func (m *Manager) ApproveAsking(id, modelID string, c Caller, ask func(Job) erro
 	m.expire(r)
 	err := ErrNotPending
 	if r.State == StatePending {
-		if err = m.approvable(r, modelID); err == nil {
+		if err = m.approvable(r, modelID); err == nil && m.prompts[id] >= maxPrompts {
+			err = ErrAskedTooOften
+		}
+		if err == nil {
+			m.prompts[id]++
 			err = m.audit("prompt", r, c, "")
 		}
 	}

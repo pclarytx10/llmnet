@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -109,6 +110,9 @@ func main() {
 		err = cmdNetcheck(ctx, os.Args[2:])
 	case "mcp":
 		mcpserver.Version = version
+		if root, err := store.UserRoot(); err == nil {
+			mcpserver.CallLog = filepath.Join(root, "mcp-calls.jsonl")
+		}
 		err = mcpserver.New().Run(ctx, &mcp.StdioTransport{})
 	case "version":
 		fmt.Println(version)

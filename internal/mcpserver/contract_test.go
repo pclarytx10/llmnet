@@ -135,3 +135,24 @@ func TestNetworkTextIsDropped(t *testing.T) {
 		t.Fatal(string(b))
 	}
 }
+
+func TestCallsAreLogged(t *testing.T) {
+	CallLog = filepath.Join(t.TempDir(), "calls.jsonl")
+	t.Cleanup(func() { CallLog = "" })
+	ctx, s := connect(t)
+	if _, err := s.CallTool(ctx, &mcp.CallToolParams{Name: "model_id", Arguments: map[string]any{"dir": "/no/such/place"}}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(CallLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"tool":"model_id"`, `"client":"test 0"`, `"failed":true`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("log lacks %s: %s", want, b)
+		}
+	}
+	if strings.Contains(string(b), "/no/such/place") {
+		t.Error("arguments were logged")
+	}
+}

@@ -201,9 +201,11 @@ Later the same day, on the code with search, policy and the parser sandbox:
       verified again and resumed. Reuse of a partial download is not tested.
 - [ ] Audit log: every MCP and CLI call with the caller's name and
       process, appended locally (design rule 7). Rate limits per caller.
-      Built: the daemon logs requests, decisions and results with uid,
-      process and client (CLI or MCP). Read-only calls are not logged, and
-      there is no per-caller limit.
+      Built: the daemon logs requests, decisions, results and reads (repeats
+      within a minute once) with uid, process and client; the MCP server logs
+      every tool call with the client's name to `mcp-calls.jsonl`. Limits per
+      uid: 3 waiting requests, 20 new ones an hour, 3 approval dialogs per
+      job. Not yet: `llmnet` commands that don't use the daemon.
 
 ### 2. Approval and policy
 
