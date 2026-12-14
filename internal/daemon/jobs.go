@@ -172,6 +172,7 @@ var (
 	ErrBusy       = errors.New("too many requests are already waiting for approval")
 	ErrNotRunning = errors.New("job is not waiting or downloading, so it can't be cancelled")
 
+	ErrNoSpace      = errors.New("not enough disk space")
 	ErrNotInstalled = errors.New("that model is not installed")
 	ErrOtherJob     = errors.New("another request for this model is already waiting or running")
 
@@ -283,7 +284,11 @@ func (m *Manager) Submit(req Request, c Caller) (Job, error) {
 		if _, _, err := m.opts.Store.Path(v.attested.ModelID); err == nil {
 			return store.ErrAlreadyInstalled
 		}
-		return nil
+		rules, err := m.opts.Rules()
+		if err != nil {
+			return err
+		}
+		return m.room(rules, v.size)
 	})
 }
 
@@ -441,6 +446,9 @@ func (m *Manager) approvable(r *record, modelID string) error {
 	}
 	if r.Unconfirmed != "" && !rules.AllowUnconfirmed {
 		return fmt.Errorf("%w: Hugging Face never confirmed these files", trust.ErrRefused)
+	}
+	if err := m.room(rules, r.SizeBytes); err != nil {
+		return err
 	}
 	return rules.Check(r.ModelID, r.Tier, r.License, r.SizeBytes)
 }
@@ -697,6 +705,20 @@ func (m *Manager) run(ctx context.Context, id string) error {
 	quarantine := m.quarantine(id)
 	dir := quarantine // where Upload put a local job's files
 	if !r.Local {
+		// Others may have been installed while this one waited.
+		rules, err := m.opts.Rules()
+		if err != nil {
+			return err
+		}
+		if err := m.room(rules, r.SizeBytes); err != nil {
+			return err
+		}
+		v.source.MaxRate = rules.MaxRate
+		v.source.Report = func(what string) {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			m.audit("bad_source", &r, self(), what)
+		}
 		dir, err = m.opts.Fetch(ctx, v.source, quarantine, func(done, total int64) {
 			m.mu.Lock()
 			defer m.mu.Unlock()

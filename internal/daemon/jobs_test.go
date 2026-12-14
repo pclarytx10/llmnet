@@ -839,3 +839,38 @@ func TestQuarantineSurvivesRestart(t *testing.T) {
 		t.Fatal(got.State, got.Error, found.Load())
 	}
 }
+
+func TestStoreAndRateLimits(t *testing.T) {
+	e := newEnv(t)
+	limit := int64(1)
+	var got atomic.Int64
+	e.opts.Rules = func() (*trust.Rules, error) {
+		return &trust.Rules{Witnesses: e.opts.Witnesses, Licenses: []string{"*"}, MinTier: "mirror_attested",
+			MaxStoreBytes: limit, MaxRate: 1234}, nil
+	}
+	fetch := e.opts.Fetch
+	e.opts.Fetch = func(ctx context.Context, s Source, q string, p func(int64, int64)) (string, error) {
+		got.Store(s.MaxRate)
+		s.Report("banned peer 192.0.2.1: test")
+		return fetch(ctx, s, q, p)
+	}
+	m := e.open()
+	if _, err := m.Submit(Request{Manifest: e.manifest(nil)}, me); !errors.Is(err, trust.ErrRefused) {
+		t.Fatal("over the store's limit:", err)
+	}
+	limit = 1 << 30
+	j := e.submit(m, e.manifest(nil))
+	limit = 1 // lowered while it waited
+	if _, err := m.Approve(j.ID, j.ModelID, me); !errors.Is(err, trust.ErrRefused) {
+		t.Fatal("approved over the limit:", err)
+	}
+	limit = 1 << 30
+	m.Approve(j.ID, j.ModelID, me)
+	if done := wait(t, m, j.ID); done.State != StateInstalled || got.Load() != 1234 {
+		t.Fatal(done.State, done.Error, got.Load())
+	}
+	log, err := os.ReadFile(filepath.Join(e.opts.StateDir, "audit.jsonl"))
+	if err != nil || !strings.Contains(string(log), `"bad_source"`) {
+		t.Fatal("not logged:", err)
+	}
+}

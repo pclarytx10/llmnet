@@ -49,6 +49,10 @@ type Rules struct {
 	Licenses  []string // allowed license IDs; "*" allows any
 	MinTier   string   // lowest tier that may be installed
 	MaxBytes  int64    // largest model; 0 is no limit
+	// MaxStoreBytes caps all installed models together, and MaxRate the
+	// download speed in bytes a second. 0 is no limit.
+	MaxStoreBytes int64
+	MaxRate       int64
 	// AllowUnconfirmed lets a mirror-attested model be requested when Hugging
 	// Face gives no answer to compare with. A mismatch is always refused.
 	AllowUnconfirmed bool

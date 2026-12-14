@@ -23,9 +23,11 @@ import (
 // the signed manifest, except the torrent's file layout, which must hash to
 // the signed infohash.
 type Source struct {
-	Torrent  []byte // .torrent, or empty
-	Magnet   string // used when Torrent is empty
-	MaxBytes int64  // refuse a torrent larger than this
+	Torrent  []byte            // .torrent, or empty
+	Magnet   string            // used when Torrent is empty
+	MaxBytes int64             // refuse a torrent larger than this
+	MaxRate  int64             // bytes a second; 0 is no limit
+	Report   func(what string) // told of peers or web seeds that sent bad data
 }
 
 // Fetcher downloads s into the quarantine directory and returns the directory
@@ -38,7 +40,8 @@ const metadataTimeout = 3 * time.Minute
 
 // Torrent is the built-in Fetcher.
 func Torrent(ctx context.Context, s Source, quarantine string, progress func(done, total int64)) (string, error) {
-	o := fetch.Options{Quarantine: quarantine, NoUpload: true, Progress: progress, MaxBytes: s.MaxBytes, MetadataTimeout: metadataTimeout}
+	o := fetch.Options{Quarantine: quarantine, NoUpload: true, Progress: progress, MaxBytes: s.MaxBytes, MetadataTimeout: metadataTimeout,
+		MaxRate: s.MaxRate, Report: s.Report}
 	var res *fetch.Result
 	var err error
 	if len(s.Torrent) == 0 {

@@ -105,7 +105,7 @@ go build ./cmd/llmnet
 
 On macOS the daemon also asks about each request in a window, with Approve, Deny and Later buttons (`llmnet daemon --window=false` turns it off). In this standard setup, approval holds against an agent that can only use llmnet's MCP tools, not one that can run programs as you.
 
-What the daemon may install is set by `~/.config/llmnet/policy.toml` (`min_tier`, `max_size_gb`, `licenses`, and `allow_unconfirmed_upstream`, which lets a mirror-attested model be requested when Hugging Face can't be asked); `llmnet trust` shows what is in force. By default it allows permissive licenses such as Apache 2.0 and MIT, plus the Llama and Gemma licenses. `llmnet setup` writes a service file, and `llmnet setup --system` prints a script for a higher-security setup in which approving needs `sudo`, or on macOS your password or Touch ID in a system dialog.
+What the daemon may install is set by `~/.config/llmnet/policy.toml` (`min_tier`, `max_size_gb`, `max_store_gb`, `max_download_mb_per_s`, `licenses`, and `allow_unconfirmed_upstream`, which lets a mirror-attested model be requested when Hugging Face can't be asked); `llmnet trust` shows what is in force. By default it allows permissive licenses such as Apache 2.0 and MIT, plus the Llama and Gemma licenses. `llmnet setup` writes a service file, and `llmnet setup --system` prints a script for a higher-security setup in which approving needs `sudo`, or on macOS your password or Touch ID in a system dialog.
 
 ### Moving to higher security
 

@@ -307,10 +307,14 @@ Later the same day, on the code with search, policy and the parser sandbox:
 ### 7. Transport
 
 - [x] Resume from quarantine after a restart.
-- [ ] Ban peers and web seeds that send bad pieces; report them.
+- [x] Ban peers and web seeds that send bad pieces; report them. The
+      library bans a peer and suspends a web seed; the daemon logs banned peers
+      and the count of bad pieces as `bad_source`. Bad web seeds aren't named.
 - [ ] Bandwidth and disk limits; seeding opt-in, verified files only,
-      trusted and not blocked (design: moderation).
-- [ ] Prefer `.torrent` over magnet when the catalog has one (Phase 0:
+      trusted and not blocked (design: moderation). Built: the policy's
+      `max_download_mb_per_s` and `max_store_gb`, and a free-disk check before
+      asking, approving and downloading. Not yet: seeding.
+- [x] Prefer `.torrent` over magnet when the catalog has one (Phase 0:
       magnet metadata can stall with one seeder).
 - [ ] Baseline: compare with a direct Hugging Face download on the same
       model (left over from Phase 0).

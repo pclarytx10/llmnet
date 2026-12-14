@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/anacrolix/torrent/storage"
+	"golang.org/x/time/rate"
 )
 
 // Options control a fetch.
@@ -33,6 +35,11 @@ type Options struct {
 	Peers      []string      // extra peers to dial directly, "host:port"
 	Offline    bool          // no DHT or trackers; only Peers (used by tests and LANs)
 	MaxBytes   int64         // if set, refuse a torrent larger than this before downloading
+	MaxRate    int64         // if set, download no faster than this, in bytes a second
+	// Report, if set, is told of bad data: peers banned for sending it, and
+	// pieces that failed their hash. The library stops using such peers, and
+	// suspends a web seed, by itself.
+	Report func(what string)
 	// MetadataTimeout, if set, gives up on a magnet link when no peer has
 	// sent the file list in this long.
 	MetadataTimeout time.Duration
@@ -121,6 +128,9 @@ func run(ctx context.Context, opts Options, add func(*torrent.Client) (*torrent.
 	cfg.NoUpload = opts.NoUpload
 	cfg.Seed = false
 	cfg.ListenPort = 0 // pick a free port
+	if opts.MaxRate > 0 {
+		cfg.DownloadRateLimiter = rate.NewLimiter(rate.Limit(opts.MaxRate), 0)
+	}
 	if opts.Offline {
 		cfg.NoDHT = true
 		cfg.DisableTrackers = true
@@ -173,6 +183,8 @@ func run(ctx context.Context, opts Options, add func(*torrent.Client) (*torrent.
 	if opts.MaxBytes > 0 && total > opts.MaxBytes {
 		return nil, fmt.Errorf("torrent holds %d bytes, more than the %d expected", total, opts.MaxBytes)
 	}
+	bad := badData{report: opts.Report, seen: map[string]bool{}}
+	defer bad.check(cl, t)
 	t.DownloadAll()
 	tick := time.NewTicker(poll)
 	defer tick.Stop()
@@ -181,6 +193,7 @@ func run(ctx context.Context, opts Options, add func(*torrent.Client) (*torrent.
 		if opts.Progress != nil {
 			opts.Progress(done, total)
 		}
+		bad.check(cl, t)
 		if done >= total {
 			break
 		}
@@ -201,6 +214,34 @@ func run(ctx context.Context, opts Options, add func(*torrent.Client) (*torrent.
 		return nil, err
 	}
 	return &Result{Name: t.Name(), Dir: dir, Size: total, Sources: tally.sources()}, nil
+}
+
+// badData passes on each banned peer once, and the count of failed pieces
+// when it grows.
+type badData struct {
+	report func(string)
+	seen   map[string]bool
+	pieces int64
+}
+
+func (b *badData) check(cl *torrent.Client, t *torrent.Torrent) {
+	if b.report == nil {
+		return
+	}
+	for _, ip := range cl.BadPeerIPs() {
+		if !b.seen[ip] {
+			b.seen[ip] = true
+			if a, err := netip.ParseAddr(ip); err == nil {
+				ip = a.Unmap().String()
+			}
+			b.report("banned peer " + ip + ": it sent data that failed its hash")
+		}
+	}
+	stats := t.Stats()
+	if n := stats.PiecesDirtiedBad.Int64(); n > b.pieces {
+		b.pieces = n
+		b.report(fmt.Sprintf("%d pieces failed their hash", n))
+	}
 }
 
 // sourceTally counts the useful bytes each peer and web seed delivered,
