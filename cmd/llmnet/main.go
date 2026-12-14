@@ -52,7 +52,8 @@ Usage:
   llmnet path [--verify] <model-id>
   llmnet fetch [--quarantine DIR] [--timeout 30m] [--no-netcheck] <magnet | file.torrent>
   llmnet netcheck [host...]   detect blocking or interception of hosts
-  llmnet mcp            run the MCP server on stdio
+  llmnet mcp [--allow-dir DIR]...
+                        run the MCP server on stdio
   llmnet version
 `
 
@@ -112,6 +113,13 @@ func main() {
 	case "netcheck":
 		err = cmdNetcheck(ctx, os.Args[2:])
 	case "mcp":
+		fs := flag.NewFlagSet("mcp", flag.ExitOnError)
+		fs.Func("allow-dir", "a folder, besides the model store, that tools may read (repeatable)", func(v string) error {
+			dir, err := filepath.Abs(v)
+			mcpserver.AllowDirs = append(mcpserver.AllowDirs, dir)
+			return err
+		})
+		fs.Parse(os.Args[2:])
 		mcpserver.Version = version
 		if root, err := store.UserRoot(); err == nil {
 			mcpserver.CallLog = filepath.Join(root, "mcp-calls.jsonl")

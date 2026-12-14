@@ -411,10 +411,11 @@ A *model ID* is the SHA-256 of a model's canonical file list (see Model manifest
 | `install_model` | model ID, destination (default: managed store), `dry_run` | A job ID, plus the confirmation prompt shown to the user | Downloads after the user confirms |
 | `install_status` | job ID | Progress, speed, peers, verification state | None |
 | `verify_model` | path or model ID | Hash, signature and log checks, each pass or fail | None |
+| `model_id` | directory | Its model ID and file list, always unverified | None |
 | `list_installed` | none | Installed models with paths and model IDs | None |
 | `get_model_path` | model ID | Local path plus suggested settings for llama.cpp, vLLM or Ollama | None |
 | `remove_model` | model ID | Confirmation | Deletes after the user confirms |
-| `check_network` | optional host list | Per host: `ok`, `block_page`, `tls_intercepted`, `dns_blocked` or `unreachable`, with advice for the user | None |
+| `check_network` | optional subset of the services llmnet depends on | Per host: `ok`, `block_page`, `tls_intercepted`, `dns_blocked` or `unreachable`, with advice for the user | None |
 
 `install_model` also takes a repo name, or the path of a signed manifest with its `.torrent`.
 
@@ -431,6 +432,7 @@ A *model ID* is the SHA-256 of a model's canonical file list (see Model manifest
 5. **The caller chooses the model, not the trust or the sources.** The daemon checks signatures against its own trust list, never a key the request carries, and takes web seeds and trackers from the signed manifest. A supplied `.torrent` only counts if it matches the signed infohash.
 6. **Never runs code.** No tool runs a script, sets up a Python environment, or follows `trust_remote_code`.
 7. **Rate limits and audit log.** Every MCP call is logged locally with the requesting client's name. The caller's uid and process name are labels for the log, never authorization.
+8. **Paths and hosts are limited.** An agent can't use llmnet to reach what it couldn't otherwise. Tools that take a path read only the model store and folders the user named with `llmnet mcp --allow-dir`. `check_network` checks only the services llmnet depends on.
 
 ### Search index
 

@@ -29,6 +29,7 @@ func TestInstallTools(t *testing.T) {
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	socket := filepath.Join(dir, "run", "d.sock")
 	t.Setenv("LLMNET_SOCKET", socket)
+	allow(t, dir, filepath.Dir(manifestPath))
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 

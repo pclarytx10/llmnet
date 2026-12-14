@@ -161,8 +161,13 @@ func installStatusTool(ctx context.Context, _ *mcp.CallToolRequest, in InstallSt
 	})
 }
 
-// readInput reads a regular file no larger than the daemon accepts.
+// readInput reads a regular file no larger than the daemon accepts, from a
+// folder tools may read.
 func readInput(path string) ([]byte, error) {
+	path, err := readable(path)
+	if err != nil {
+		return nil, err
+	}
 	// Checked before opening: opening a pipe would block.
 	st, err := os.Stat(path)
 	if err != nil {

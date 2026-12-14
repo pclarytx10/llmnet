@@ -53,6 +53,14 @@ func TestEveryToolDeclaresItsOutput(t *testing.T) {
 	}
 }
 
+// allow lets tools read dirs for the length of a test.
+func allow(t *testing.T, dirs ...string) {
+	t.Helper()
+	old := AllowDirs
+	AllowDirs = dirs
+	t.Cleanup(func() { AllowDirs = old })
+}
+
 // checkClean fails if s carries the injection or could disguise text.
 func checkClean(t *testing.T, tool, s string) {
 	t.Helper()
@@ -71,6 +79,7 @@ func TestHostileFileNamesAreNotRepeated(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("LLMNET_STORE", filepath.Join(home, "store"))
+	allow(t, home, filepath.Dir(manifestPath))
 	dir := filepath.Join(home, "model")
 	write := func(name string) {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -154,5 +163,78 @@ func TestCallsAreLogged(t *testing.T) {
 	}
 	if strings.Contains(string(b), "/no/such/place") {
 		t.Error("arguments were logged")
+	}
+}
+
+func TestPathsOutsideTheAllowedFoldersAreRefused(t *testing.T) {
+	store, ok, out := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("LLMNET_STORE", store)
+	allow(t, ok)
+	for _, d := range []string{filepath.Join(store, "models", "m"), filepath.Join(store, "receipts"), filepath.Join(ok, "m")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	secret := filepath.Join(out, "secret.json")
+	if err := os.WriteFile(secret, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A link that leads out of an allowed folder.
+	link := filepath.Join(ok, "link")
+	if err := os.Symlink(out, link); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, p := range []string{ok, filepath.Join(ok, "m"), filepath.Join(store, "models", "m")} {
+		if _, err := readable(p); err != nil {
+			t.Errorf("%s refused: %v", p, err)
+		}
+	}
+	for _, p := range []string{"", "/", out, secret, link, filepath.Join(link, "secret.json"),
+		filepath.Join(ok, ".."), filepath.Join(store, "receipts"), filepath.Join(ok, "missing")} {
+		if _, err := readable(p); err != errNotAllowed {
+			t.Errorf("%q allowed: %v", p, err)
+		}
+	}
+
+	ctx, s := connect(t)
+	in := filepath.Join(ok, "m")
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"model_id", map[string]any{"dir": out}},
+		{"verify_model", map[string]any{"dir": out, "bundle": secret, "public_key": secret}},
+		{"verify_model", map[string]any{"dir": in, "bundle": secret, "public_key": secret}},
+		{"verify_openface_model", map[string]any{"dir": out, "manifest": secret}},
+		{"verify_openface_model", map[string]any{"dir": in, "manifest": secret}},
+		{"install_model", map[string]any{"manifest": secret}},
+	} {
+		r, err := s.CallTool(ctx, &mcp.CallToolParams{Name: c.tool, Arguments: c.args})
+		if err != nil {
+			t.Fatal(c.tool, err)
+		}
+		if b, _ := json.Marshal(r.Content); !r.IsError || !strings.Contains(string(b), "allow-dir") {
+			t.Errorf("%s read outside the allowed folders: %s", c.tool, b)
+		}
+	}
+}
+
+func TestOnlyKnownHostsAreChecked(t *testing.T) {
+	for _, asked := range [][]string{{"example.com"}, {"127.0.0.1"}, {"openface.co", "x.openface.co"}} {
+		if hosts, err := knownHosts(asked); err == nil {
+			t.Errorf("%v checked as %v", asked, hosts)
+		}
+	}
+	if hosts, err := knownHosts([]string{"huggingface.co", "huggingface.co"}); err != nil || len(hosts) != 1 {
+		t.Error(hosts, err)
+	}
+	if hosts, err := knownHosts(nil); err != nil || len(hosts) != len(netcheck.DefaultHosts) {
+		t.Error(hosts, err)
+	}
+	ctx, s := connect(t)
+	r, err := s.CallTool(ctx, &mcp.CallToolParams{Name: "check_network", Arguments: map[string]any{"hosts": []string{"10.0.0.1"}}})
+	if err != nil || !r.IsError {
+		t.Error("check_network accepted an address:", err)
 	}
 }

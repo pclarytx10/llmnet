@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -147,7 +149,7 @@ func New() *mcp.Server {
 }
 
 type CheckNetworkInput struct {
-	Hosts []string `json:"hosts,omitempty" jsonschema:"hosts to check; default: the services llmnet depends on"`
+	Hosts []string `json:"hosts,omitempty" jsonschema:"which of the services llmnet depends on to check; default: all of them. Other hosts are refused"`
 }
 
 type CheckNetworkOutput struct {
@@ -156,12 +158,9 @@ type CheckNetworkOutput struct {
 }
 
 func checkNetworkTool(ctx context.Context, _ *mcp.CallToolRequest, in CheckNetworkInput) (*mcp.CallToolResult, CheckNetworkOutput, error) {
-	hosts := in.Hosts
-	if len(hosts) == 0 {
-		hosts = netcheck.DefaultHosts
-	}
-	if len(hosts) > 20 {
-		return nil, CheckNetworkOutput{}, fmt.Errorf("at most 20 hosts per check")
+	hosts, err := knownHosts(in.Hosts)
+	if err != nil {
+		return nil, CheckNetworkOutput{}, err
 	}
 	out := CheckNetworkOutput{Results: netcheck.CheckAll(ctx, hosts, netcheck.Options{})}
 	for i, r := range out.Results {
@@ -173,8 +172,33 @@ func checkNetworkTool(ctx context.Context, _ *mcp.CallToolRequest, in CheckNetwo
 	return nil, out, nil
 }
 
+// knownHosts limits a check to llmnet's own services. A host of the agent's
+// choosing would let it probe the local network, or send data out in the name
+// it has looked up.
+func knownHosts(asked []string) ([]string, error) {
+	if len(asked) == 0 {
+		return netcheck.DefaultHosts, nil
+	}
+	for _, h := range asked {
+		if !slices.Contains(netcheck.DefaultHosts, h) {
+			return nil, fmt.Errorf("check_network only checks the services llmnet depends on: %s", strings.Join(netcheck.DefaultHosts, ", "))
+		}
+	}
+	var hosts []string
+	for _, h := range netcheck.DefaultHosts {
+		if slices.Contains(asked, h) {
+			hosts = append(hosts, h)
+		}
+	}
+	return hosts, nil
+}
+
 func modelIDTool(ctx context.Context, _ *mcp.CallToolRequest, in ModelIDInput) (*mcp.CallToolResult, ModelIDOutput, error) {
-	files, err := modelid.HashDir(in.Dir, modelid.DefaultIgnore)
+	dir, err := readable(in.Dir)
+	if err != nil {
+		return nil, ModelIDOutput{}, err
+	}
+	files, err := modelid.HashDir(dir, modelid.DefaultIgnore)
 	if err != nil {
 		return nil, ModelIDOutput{}, errUnreadableDir
 	}
@@ -186,6 +210,16 @@ func modelIDTool(ctx context.Context, _ *mcp.CallToolRequest, in ModelIDInput) (
 }
 
 func verifyTool(ctx context.Context, _ *mcp.CallToolRequest, in VerifyInput) (*mcp.CallToolResult, VerifyOutput, error) {
+	paths := []*string{&in.Dir, &in.Bundle}
+	if in.PublicKey != "" {
+		paths = append(paths, &in.PublicKey)
+	}
+	for _, p := range paths {
+		var err error
+		if *p, err = readable(*p); err != nil {
+			return nil, VerifyOutput{}, err
+		}
+	}
 	spec := SignerSpec{KeyPath: in.PublicKey, Identity: oms.Identity{
 		Subject: in.Identity, SubjectRegex: in.IdentityRegex, Issuer: in.Issuer, IssuerRegex: in.IssuerRegex}}
 	out, err := Verify(in.Dir, in.Bundle, spec)
@@ -262,7 +296,15 @@ type OpenFaceResult struct {
 }
 
 func verifyOpenFaceTool(ctx context.Context, _ *mcp.CallToolRequest, in VerifyOpenFaceInput) (*mcp.CallToolResult, OpenFaceResult, error) {
-	out, err := VerifyOpenFace(in.Dir, in.Manifest, openface.DefaultWitnesses)
+	dir, err := readable(in.Dir)
+	if err != nil {
+		return nil, OpenFaceResult{}, err
+	}
+	manifest, err := readable(in.Manifest)
+	if err != nil {
+		return nil, OpenFaceResult{}, err
+	}
+	out, err := VerifyOpenFace(dir, manifest, openface.DefaultWitnesses)
 	if err != nil {
 		return nil, out, errors.New("could not check: the manifest or the directory is missing, unreadable or not what it should be")
 	}
