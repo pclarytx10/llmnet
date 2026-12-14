@@ -44,11 +44,11 @@ func cmdSetup(args []string) error {
 		fmt.Fprintln(os.Stderr, "Nothing has changed. Save this, read it and run it with sudo:\n  llmnet setup --system > setup.sh && sudo sh setup.sh")
 		return nil
 	}
-	path, content, enable, err := service.User(runtime.GOOS, exe)
+	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
 	}
-	home, err := os.UserHomeDir()
+	path, content, enable, err := service.User(runtime.GOOS, home, exe)
 	if err != nil {
 		return err
 	}

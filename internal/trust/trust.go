@@ -89,6 +89,14 @@ func ConfigDir() (string, error) {
 
 // Load returns the rules in force, reading the user's files from dir.
 func Load(dir string) (*Rules, error) {
+	r, err := loadRules(dir)
+	if errors.Is(err, fs.ErrPermission) {
+		err = fmt.Errorf("%w (the daemon's user must be able to read it: chmod 644)", err)
+	}
+	return r, err
+}
+
+func loadRules(dir string) (*Rules, error) {
 	var built struct {
 		Version  int      `json:"version"`
 		Licenses []string `json:"licenses"`
@@ -192,6 +200,11 @@ func (l *Local) Write(dir string) error {
 	}
 	p := filepath.Join(dir, "trust.json")
 	if err := os.WriteFile(p+".tmp", append(b, '\n'), 0o644); err != nil {
+		return err
+	}
+	// The umask must not decide this: in higher-security mode root writes the
+	// file and the llmnet user reads it.
+	if err := os.Chmod(p+".tmp", 0o644); err != nil {
 		return err
 	}
 	return os.Rename(p+".tmp", p)

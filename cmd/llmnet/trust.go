@@ -1,9 +1,13 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 
+	"github.com/pclarytx10/llmnet/internal/daemonapi"
+	"github.com/pclarytx10/llmnet/internal/store"
 	"github.com/pclarytx10/llmnet/internal/trust"
 )
 
@@ -57,5 +61,9 @@ func cmdTrust(args []string) error {
 	if err != nil {
 		return err
 	}
-	return l.Write(dir)
+	err = l.Write(dir)
+	if errors.Is(err, fs.ErrPermission) && store.SystemInstalled() {
+		return fmt.Errorf("changing the trust list needs root: run it with sudo %s", daemonapi.SystemBinary)
+	}
+	return err
 }

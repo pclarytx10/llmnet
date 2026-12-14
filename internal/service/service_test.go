@@ -8,9 +8,12 @@ import (
 
 func TestFiles(t *testing.T) {
 	for _, goos := range []string{"darwin", "linux"} {
-		path, content, enable, err := User(goos, "/opt/my tools/llmnet")
+		path, content, enable, err := User(goos, "/home/me", "/opt/my tools/llmnet")
 		if err != nil || path == "" || enable == "" || !strings.Contains(content, "/opt/my tools/llmnet") {
 			t.Fatal(goos, content, err)
+		}
+		if goos == "darwin" && !strings.Contains(content, "<string>/home/me/Library/Logs/llmnet.log</string>") {
+			t.Fatal("no log file:", content)
 		}
 		script, err := System(goos, "/home/me/my tools/llmnet", strings.Repeat("a", 64))
 		if err != nil {
