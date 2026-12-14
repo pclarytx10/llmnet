@@ -301,11 +301,13 @@ Later the same day, on the code with search, policy and the parser sandbox:
 
 ### 8. Witness
 
-- [ ] The mirror-attested tier needs at least one witness at the MVP.
-      Either rely on OpenFace's witnesses (already verifiable) or run an
-      llmnet witness that checks a Hugging Face `repo@commit` and signs an
-      OMS bundle plus a metadata attestation. Decide who runs it (open
-      question in the design).
+- [x] The mirror-attested tier needs at least one witness at the MVP.
+      Decided 2026-12-14: rely on OpenFace's witnesses, which the client
+      already verifies, and run no llmnet witness for the MVP. That avoids
+      hosting one and keeping its key. The cost is that the tier depends on
+      one outside project: if its keys are compromised or its catalog
+      stops, mirror-attested installs have no other witness. An llmnet
+      witness is left to Phase 2, which needs two independent ones.
 
 ### 9. Releases
 
