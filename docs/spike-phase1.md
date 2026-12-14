@@ -316,8 +316,12 @@ Later the same day, on the code with search, policy and the parser sandbox:
       asking, approving and downloading. Not yet: seeding.
 - [x] Prefer `.torrent` over magnet when the catalog has one (Phase 0:
       magnet metadata can stall with one seeder).
-- [ ] Baseline: compare with a direct Hugging Face download on the same
-      model (left over from Phase 0).
+- [x] Baseline: compare with a direct Hugging Face download on the same
+      model (left over from Phase 0). Measured 2026-12-14 in the Linux
+      sandbox, Qwen2.5-0.5B (289.6 MB), three runs each: llmnet 7.5, 6.5 and
+      7.5 s from approval to installed, with verification; `curl` of the same
+      10 files one after another 5.0, 4.7 and 4.6 s, without it. One small
+      model on one fast connection, so no basis for claims about large ones.
 
 ### 8. Witness
 
