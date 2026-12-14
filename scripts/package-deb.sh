@@ -17,6 +17,7 @@ chmod 755 "$root"
 install -D -m 755 "$binary" "$root/usr/bin/llmnet"
 install -D -m 644 "$repo/LICENSE" "$root/usr/share/doc/llmnet/copyright"
 install -D -m 644 "$repo/THIRD_PARTY_NOTICES.md" "$root/usr/share/doc/llmnet/THIRD_PARTY_NOTICES.md"
+install -D -m 644 "$repo/THIRD_PARTY_LICENSES.txt" "$root/usr/share/doc/llmnet/THIRD_PARTY_LICENSES.txt"
 mkdir "$root/DEBIAN"
 cat > "$root/DEBIAN/control" <<CONTROL
 Package: llmnet

@@ -4,8 +4,8 @@
 
 `internal/oms` has a test that checks a bundle produced by the
 [`model_signing`](https://github.com/sigstore/model-transparency) reference
-tool. It is skipped until this fixture exists. To create it (requires
-[uv](https://docs.astral.sh/uv/) and OpenSSL):
+tool. The fixture is committed in `reference/`; the test skips only if it is
+missing. To remake it (requires [uv](https://docs.astral.sh/uv/) and OpenSSL):
 
 ```bash
 cd testdata && mkdir -p reference/model/sub && cd reference

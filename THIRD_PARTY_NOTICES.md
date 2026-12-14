@@ -1,5 +1,14 @@
 # Third-party notices
 
+## Libraries in the binary
+
+The licenses and notices of everything linked into llmnet are in
+[THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt), which
+`scripts/licenses.sh` makes. It ships with each release. Some are under the
+Mozilla Public License 2.0, including the BitTorrent library,
+[anacrolix/torrent](https://github.com/anacrolix/torrent); their source is at
+the versions listed there.
+
 ## OpenFace
 
 `internal/openface` mirrors the manifest structure and pinned witness keys of

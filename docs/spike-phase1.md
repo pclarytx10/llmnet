@@ -1,6 +1,8 @@
 # Phase 1 plan: Agent MVP
 
-Status: **building**, started 2026-12-13. Decisions D1–D6 made 2026-12-13. Phase 0 is done: see
+Status: **building**, started 2026-12-13. As of 2026-12-14, most of what is
+still open needs an outside reviewer, a first release, the `llmnet-trust`
+repository or a desktop Linux machine; seeding is also unbuilt. Decisions D1–D6 made 2026-12-13. Phase 0 is done: see
 [spike.md](spike.md).
 
 **Goal.** A coding agent finds a model, asks to install it, and a person
@@ -189,7 +191,7 @@ Later the same day, on the code with search, policy and the parser sandbox:
 
 - [ ] Long-running service: job queue for installs, state directory, the
       store, seeding, and the gRPC API (D6). Built: all but seeding.
-- [ ] Two modes (D1). Built: `llmnet setup` writes a launchd agent or systemd
+- [x] Two modes (D1). Built: `llmnet setup` writes a launchd agent or systemd
       user unit; `llmnet setup --system` prints a root script for the
       `llmnet` user, a system service and `sudo llmnet approve`. Tested on
       Ubuntu 24.04 in an LXD container and on macOS 27.
@@ -210,8 +212,8 @@ Later the same day, on the code with search, policy and the parser sandbox:
       Built: the daemon logs requests, decisions, results and reads (repeats
       within a minute once) with uid, process and client; the MCP server logs
       every tool call with the client's name to `mcp-calls.jsonl`. Limits per
-      uid: 3 waiting requests, 20 new ones an hour, 3 approval dialogs per
-      job. Commands typed at the CLI are logged to `cli-calls.jsonl`, with the
+      uid: 3 waiting requests (5 across all users), 20 new ones and 30 Hugging
+      Face checks an hour, and 3 approval dialogs per job. Commands typed at the CLI are logged to `cli-calls.jsonl`, with the
       calling process and no arguments; commands run as root aren't, and reach
       the log only through the daemon.
 - [ ] Approval prompt per platform (D2). Shows name, tier, signer or
@@ -346,7 +348,8 @@ Later the same day, on the code with search, policy and the parser sandbox:
       confirmed by Hugging Face, approved at a terminal and installed. With
       Hugging Face unreachable from the daemon, the request was refused. A
       mismatch has only been unit-tested.
-- [ ] Phase 2: require two independent operators, not two keys.
+
+Later, in Phase 2: require two independent operators, not two keys.
 
 ### 9. Releases
 

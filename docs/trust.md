@@ -14,7 +14,7 @@ Today the daemon installs from OpenFace's catalog, so what it installs is mirror
 
 ## Approvals
 
-Nothing is downloaded or deleted until a person approves that one job, which names one model. What stands between an agent and that approval depends on the mode (`llmnet status` says which you're in):
+The daemon downloads or deletes nothing until a person approves that one job, which names one model, and agents reach models only through it. A person at a shell can also run `llmnet fetch`, which downloads into a quarantine folder without installing anything. What stands between an agent and that approval depends on the mode (`llmnet status` says which you're in):
 
 | Mode | How you approve | Stops | Doesn't stop |
 | --- | --- | --- | --- |
@@ -37,3 +37,13 @@ Nothing is downloaded or deleted until a person approves that one job, which nam
 - **A runtime that runs what a model says.** llmnet refuses code files and known template tricks, but it doesn't control llama.cpp, vLLM or your own loader. Don't turn on `trust_remote_code`.
 - **A compromised publisher.** If someone takes over a publisher's account and uploads new files, the signature and the upstream check both pass.
 - **Being watched.** Peers, trackers and web seeds see your address, and Hugging Face sees which model you asked about.
+
+## Logs
+
+llmnet keeps local logs of who asked for what. They are plain files with no tamper protection.
+
+| File | What it records | Where |
+| --- | --- | --- |
+| `daemon/audit.jsonl` | Requests, decisions, results and reads, with the caller's user ID and process | The store: `~/.local/share/llmnet`, or `/var/lib/llmnet` in higher security |
+| `mcp-calls.jsonl` | Every MCP tool call, with the client's name | `~/.local/share/llmnet` |
+| `cli-calls.jsonl` | Commands typed at the CLI, without arguments. Not those run as root | `~/.local/share/llmnet` |

@@ -1,4 +1,4 @@
-// Command llmnet is the Phase 0 spike CLI.
+// Command llmnet is the daemon, the CLI and the MCP server.
 package main
 
 import (
@@ -31,7 +31,7 @@ import (
 // version is set by scripts/build.sh.
 var version = "0.0.0-spike"
 
-const usage = `llmnet (Phase 0 spike)
+const usage = `llmnet: model installs that agents request and people approve
 
 Usage:
   llmnet modelid <dir>
