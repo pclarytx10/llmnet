@@ -3,6 +3,9 @@ package store
 import (
 	"bytes"
 	"encoding/binary"
+	"os"
+	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -76,4 +79,92 @@ func FuzzSafetensors(f *testing.F) {
 func FuzzGGUF(f *testing.F) {
 	f.Add(goodGGUF())
 	f.Fuzz(func(t *testing.T, b []byte) { checkGGUF(bytes.NewReader(b), int64(len(b))) })
+}
+
+// tensorGGUF has one tensor of the given type and row length, and data bytes.
+func tensorGGUF(typ uint32, row uint64, data int) []byte {
+	g := []byte("GGUF")
+	g = binary.LittleEndian.AppendUint32(g, 3)
+	g = binary.LittleEndian.AppendUint64(g, 1)
+	g = binary.LittleEndian.AppendUint64(g, 0)
+	g = ggufString(g, "w")
+	g = binary.LittleEndian.AppendUint32(g, 1)
+	g = binary.LittleEndian.AppendUint64(g, row)
+	g = binary.LittleEndian.AppendUint32(g, typ)
+	g = binary.LittleEndian.AppendUint64(g, 0)
+	for len(g)%32 != 0 {
+		g = append(g, 0)
+	}
+	return append(g, make([]byte, data)...)
+}
+
+func TestGGUFTensorSizes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		file []byte
+		ok   bool
+	}{
+		"F32 that fits":        {tensorGGUF(0, 8, 32), true},
+		"F32 one short":        {tensorGGUF(0, 8, 31), false},
+		"Q4_0 one block":       {tensorGGUF(2, 32, 18), true},
+		"Q4_0 part of a block": {tensorGGUF(2, 33, 64), false},
+		"impossible size":      {tensorGGUF(0, 1<<63, 32), false},
+		"unknown type":         {tensorGGUF(99, 1<<40, 1), true},
+	} {
+		if err := checkGGUF(bytes.NewReader(tc.file), int64(len(tc.file))); (err == nil) != tc.ok {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestTemplates(t *testing.T) {
+	for _, ok := range []string{
+		"", "plain { text } __class__", `{% for m in messages %}{{ '<|im_start|>' + m['role'] }}{% endfor %}`,
+		`{# __class__ in a comment #}{{ "}}" }}`, `{{ '<|python_tag|>' }}{% if x %}{% endif %}`,
+	} {
+		if err := checkTemplate(ok); err != nil {
+			t.Errorf("%q refused: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{
+		`{{ x.__class__ }}`, `{% for c in ().__class__.__base__.__subclasses__() %}{% endfor %}`,
+		`{{ x['__cla' 'ss__'] }}`, `{{ x['__cla' ~ 'ss__'] }}`, `{{ x['\x5f\x5fclass\x5f\x5f'] }}`,
+		`{{ x|attr('a') }}`, `{{ "}}" + x.__globals__ }}`, `{{ unclosed`, `{% if "%}" `,
+	} {
+		if checkTemplate(bad) == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestConfigFiles(t *testing.T) {
+	dir := t.TempDir()
+	for i, tc := range []struct {
+		name, body string
+		ok         bool
+	}{
+		{"config.json", `{"model_type":"qwen2","architectures":["Qwen2ForCausalLM"],"x":1}`, true},
+		{"config.json", `[]`, false},
+		{"config.json", `{"architectures":"Qwen"}`, false},
+		{"tokenizer.json", `{"model":{"type":"BPE"},"added_tokens":[{"id":1}]}`, true},
+		{"tokenizer.json", `{"added_tokens":{}}`, false},
+		{"tokenizer_config.json", `{"chat_template":"{{ messages }}"}`, true},
+		{"tokenizer_config.json", `{"chat_template":[{"name":"d","template":"{{ x.__class__ }}"}]}`, false},
+		{"chat_template.json", `{"chat_template":"{{ x.__class__ }}"}`, false},
+		{"chat_template.jinja", `{{ x.__class__ }}`, false},
+		{"vocab.json", `[1]`, true},
+	} {
+		p := filepath.Join(dir, strconv.Itoa(i), tc.name)
+		os.MkdirAll(filepath.Dir(p), 0o700)
+		if err := os.WriteFile(p, []byte(tc.body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := CheckHeader(p); (err == nil) != tc.ok {
+			t.Errorf("%s %s: %v", tc.name, tc.body, err)
+		}
+	}
+}
+
+func FuzzTemplate(f *testing.F) {
+	f.Add(`{% if a %}{{ "x" }}{# c #}{% endif %}`)
+	f.Fuzz(func(t *testing.T, s string) { checkTemplate(s) })
 }

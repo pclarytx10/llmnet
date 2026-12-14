@@ -40,7 +40,7 @@ func Check(path string) error {
 		return err
 	}
 	defer f.Close()
-	out, err := run(strings.ToLower(filepath.Ext(path)), f)
+	out, err := run(store.Kind(path), f)
 	if err != nil {
 		return err
 	}
