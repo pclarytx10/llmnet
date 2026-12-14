@@ -155,9 +155,10 @@ API (`proto/llmnet/daemon/v1`, standard-mode socket, peer credentials) and the
 `daemon`, `request`, `approve`, `deny`, `jobs` and `status` commands work.
 The MCP server's `search_models`, `install_model` and `install_status` use the
 same pieces. `cancel`, service files, `llmnet setup` and higher-security mode
-followed. Still to do: the desktop notification, polkit and Authorization
-Services prompts, migration between modes, and per-caller limits (today there
-is one limit of 5 waiting requests).
+followed, then the macOS Authorization Services prompt. Still to do: the
+desktop notification and polkit prompts, migration between modes, and
+per-caller limits (today there is one limit of 5 waiting requests and one open
+dialog).
 
 First live run (2026-12-13, macOS, Qwen2.5-0.5B from its OpenFace `.torrent`):
 request, approve at the terminal, installed in under 10 s, and `path --verify`
@@ -207,7 +208,13 @@ Later the same day, on the code with search, policy and the parser sandbox:
       needs cgo on macOS, so releases need a macOS builder.
 - [ ] Approval prompt per platform (D2). Shows name, tier, signer or
       witness, trust path, upstream commit, size, license, and for
-      mirror-attested models what the witness did and did not check.
+      mirror-attested models what the witness did and did not check. Built: in
+      higher-security mode on macOS, `llmnet approve` (no `sudo`) has the
+      daemon open the system's authentication dialog, with the model name, tier
+      and request code. The other details stay in the terminal. Run
+      against the real dialog on macOS 27 (2026-12-13): approving installed
+      Qwen2.5-0.5B, and Cancel on a second request left it waiting. SSH
+      sessions are untested and fall back to `sudo`.
 - [x] Approvals expire, are bound to one model ID and one job, and are
       logged.
 - [ ] Policy file. Built: minimum tier, size limit and license allowlist in

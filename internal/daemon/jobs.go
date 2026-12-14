@@ -124,6 +124,7 @@ type Manager struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 	slot   chan struct{} // one download at a time
+	prompt sync.Mutex    // one approval dialog at a time
 
 	mu      sync.Mutex
 	jobs    map[string]*record
@@ -136,6 +137,8 @@ var (
 	ErrMismatch   = errors.New("approval names a different model")
 	ErrBusy       = errors.New("too many requests are already waiting for approval")
 	ErrNotRunning = errors.New("job is not waiting or downloading, so it can't be cancelled")
+
+	ErrPrompting = errors.New("an approval dialog is already open; answer it first")
 
 	errCancelled = errors.New("cancelled")
 )
@@ -264,20 +267,68 @@ func (m *Manager) Submit(req Request, c Caller) (Job, error) {
 // person.
 func (m *Manager) Approve(id, modelID string, c Caller) (Job, error) {
 	return m.decide(id, c, "approve", func(r *record) error {
-		if r.ModelID != modelID {
-			return ErrMismatch
-		}
-		// The rules may have changed since the request.
-		rules, err := m.opts.Rules()
-		if err != nil {
-			return err
-		}
-		if err := rules.Check(r.ModelID, r.Tier, r.License, r.SizeBytes); err != nil {
+		if err := m.approvable(r, modelID); err != nil {
 			return err
 		}
 		r.State = StateDownloading
 		return nil
 	})
+}
+
+// approvable reports why a waiting job can't be approved as modelID.
+func (m *Manager) approvable(r *record, modelID string) error {
+	if r.ModelID != modelID {
+		return ErrMismatch
+	}
+	// The rules may have changed since the request.
+	rules, err := m.opts.Rules()
+	if err != nil {
+		return err
+	}
+	return rules.Check(r.ModelID, r.Tier, r.License, r.SizeBytes)
+}
+
+// ApproveAsking is Approve for a caller that can't approve by itself: ask puts
+// the job to a person and returns nil only if they approved it. The job is
+// checked before they are asked, and again by Approve afterwards, since it may
+// have expired or been cancelled while they decided.
+//
+// Only one person is asked at a time, so that requests can't stack dialogs.
+func (m *Manager) ApproveAsking(id, modelID string, c Caller, ask func(Job) error) (Job, error) {
+	if !m.prompt.TryLock() {
+		return Job{}, ErrPrompting
+	}
+	defer m.prompt.Unlock()
+
+	m.mu.Lock()
+	r, ok := m.jobs[id]
+	if !ok {
+		m.mu.Unlock()
+		return Job{}, ErrNotFound
+	}
+	m.expire(r)
+	err := ErrNotPending
+	if r.State == StatePending {
+		if err = m.approvable(r, modelID); err == nil {
+			err = m.audit("prompt", r, c, "")
+		}
+	}
+	j := r.Job
+	if err != nil {
+		m.audit("approve_refused", r, c, err.Error())
+	}
+	m.mu.Unlock()
+	if err != nil {
+		return j, err
+	}
+
+	if err := ask(j); err != nil {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.audit("approve_refused", m.jobs[id], c, err.Error())
+		return j, err
+	}
+	return m.Approve(id, modelID, c)
 }
 
 // Deny refuses a waiting job.

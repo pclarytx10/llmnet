@@ -42,6 +42,10 @@ message ListJobsResponse {
 message ApproveRequest {
   string job_id = 1;
   string model_id = 2; // the model the person was shown
+  // For higher-security mode on macOS: the external form of an empty
+  // AuthorizationRef, on which the daemon asks macOS to authenticate the
+  // person. It proves nothing by itself.
+  bytes authorization = 3;
 }
 
 message DenyRequest {

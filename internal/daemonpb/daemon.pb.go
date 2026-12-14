@@ -271,9 +271,13 @@ func (x *ListJobsResponse) GetJobs() []*Job {
 }
 
 type ApproveRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
-	ModelId       string                 `protobuf:"bytes,2,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"` // the model the person was shown
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	JobId   string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	ModelId string                 `protobuf:"bytes,2,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"` // the model the person was shown
+	// For higher-security mode on macOS: the external form of an empty
+	// AuthorizationRef, on which the daemon asks macOS to authenticate the
+	// person. It proves nothing by itself.
+	Authorization []byte `protobuf:"bytes,3,opt,name=authorization,proto3" json:"authorization,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -320,6 +324,13 @@ func (x *ApproveRequest) GetModelId() string {
 		return x.ModelId
 	}
 	return ""
+}
+
+func (x *ApproveRequest) GetAuthorization() []byte {
+	if x != nil {
+		return x.Authorization
+	}
+	return nil
 }
 
 type DenyRequest struct {
@@ -594,10 +605,11 @@ const file_llmnet_daemon_v1_daemon_proto_rawDesc = "" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"\x11\n" +
 	"\x0fListJobsRequest\"=\n" +
 	"\x10ListJobsResponse\x12)\n" +
-	"\x04jobs\x18\x01 \x03(\v2\x15.llmnet.daemon.v1.JobR\x04jobs\"B\n" +
+	"\x04jobs\x18\x01 \x03(\v2\x15.llmnet.daemon.v1.JobR\x04jobs\"h\n" +
 	"\x0eApproveRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x19\n" +
-	"\bmodel_id\x18\x02 \x01(\tR\amodelId\"$\n" +
+	"\bmodel_id\x18\x02 \x01(\tR\amodelId\x12$\n" +
+	"\rauthorization\x18\x03 \x01(\fR\rauthorization\"$\n" +
 	"\vDenyRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"&\n" +
 	"\rCancelRequest\x12\x15\n" +
