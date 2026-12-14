@@ -21,6 +21,8 @@ import (
 
 	"github.com/pclarytx10/llmnet/internal/netcheck"
 	"github.com/pclarytx10/llmnet/internal/openface"
+	"github.com/pclarytx10/llmnet/internal/store"
+	"github.com/pclarytx10/llmnet/internal/trust"
 )
 
 // DefaultBase is the catalog to use unless LLMNET_CATALOG says otherwise.
@@ -40,6 +42,9 @@ type Client struct {
 	Dir       string
 	Witnesses []openface.Witness // whose signatures count
 	HTTP      *http.Client
+	// Allowed, if set, says whether the trust list and policy permit a
+	// verified model; one they don't is shown only with Query.All.
+	Allowed func(modelID, tier, license string, size int64) error
 }
 
 // New returns a client for the default catalog, cached under storeRoot.
@@ -50,6 +55,29 @@ func New(storeRoot string, witnesses []openface.Witness) *Client {
 	}
 	return &Client{Base: base, Dir: filepath.Join(storeRoot, "catalog"), Witnesses: witnesses,
 		HTTP: &http.Client{Timeout: 3 * time.Minute}}
+}
+
+// WithRules applies the user's trust list and policy to c.
+func (c *Client) WithRules(r *trust.Rules) *Client {
+	c.Witnesses, c.Allowed = r.Witnesses, r.Check
+	return c
+}
+
+// Open returns the default catalog client under the user's own rules.
+func Open() (*Client, error) {
+	root, err := store.DefaultRoot()
+	if err != nil {
+		return nil, err
+	}
+	config, err := trust.ConfigDir()
+	if err != nil {
+		return nil, err
+	}
+	rules, err := trust.Load(config)
+	if err != nil {
+		return nil, err
+	}
+	return New(root, nil).WithRules(rules), nil
 }
 
 // Refresh brings the cached snapshot up to date. If that fails and there is

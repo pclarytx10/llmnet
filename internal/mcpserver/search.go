@@ -6,8 +6,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/pclarytx10/llmnet/internal/catalog"
-	"github.com/pclarytx10/llmnet/internal/openface"
-	"github.com/pclarytx10/llmnet/internal/store"
 )
 
 type SearchInput struct {
@@ -25,16 +23,8 @@ type SearchOutput struct {
 	Warning string           `json:"warning,omitempty"`
 }
 
-func openCatalog() (*catalog.Client, error) {
-	root, err := store.DefaultRoot()
-	if err != nil {
-		return nil, err
-	}
-	return catalog.New(root, openface.DefaultWitnesses), nil
-}
-
 func searchTool(ctx context.Context, _ *mcp.CallToolRequest, in SearchInput) (*mcp.CallToolResult, SearchOutput, error) {
-	c, err := openCatalog()
+	c, err := catalog.Open()
 	if err != nil {
 		return nil, SearchOutput{}, err
 	}

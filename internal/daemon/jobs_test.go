@@ -24,6 +24,7 @@ import (
 	"github.com/pclarytx10/llmnet/internal/fetch"
 	"github.com/pclarytx10/llmnet/internal/openface"
 	"github.com/pclarytx10/llmnet/internal/store"
+	"github.com/pclarytx10/llmnet/internal/trust"
 )
 
 var me = Caller{UID: 501, Process: "test"}
@@ -446,5 +447,41 @@ func TestCancel(t *testing.T) {
 	}
 	if len(started) != 0 {
 		t.Fatal("cancelled job downloaded again")
+	}
+}
+
+func TestRulesApplyAtEveryStep(t *testing.T) {
+	e := newEnv(t)
+	rules := &trust.Rules{Witnesses: e.opts.Witnesses, Licenses: []string{"*"}, MinTier: "mirror_attested"}
+	var broken error
+	e.opts.Rules = func() (*trust.Rules, error) { c := *rules; return &c, broken }
+	m := e.open()
+	man := e.manifest(nil)
+
+	rules.Licenses = []string{"mit"}
+	if _, err := m.Submit(Request{Manifest: man}, me); !errors.Is(err, trust.ErrRefused) {
+		t.Fatalf("license: %v", err)
+	}
+	rules.Licenses = []string{"*"}
+	j := e.submit(m, man)
+
+	// Blocked, or unreadable, between request and approval.
+	rules.Blocked = []string{j.ModelID}
+	if _, err := m.Approve(j.ID, j.ModelID, me); !errors.Is(err, trust.ErrRefused) {
+		t.Fatalf("blocked: %v", err)
+	}
+	rules.Blocked, broken = nil, errors.New("policy.toml: damaged")
+	if _, err := m.Approve(j.ID, j.ModelID, me); err == nil {
+		t.Fatal("approved with unreadable rules")
+	}
+	if e.fetches.Load() != 0 {
+		t.Fatal("downloaded")
+	}
+	broken = nil
+	if _, err := m.Approve(j.ID, j.ModelID, me); err != nil {
+		t.Fatal(err)
+	}
+	if got := wait(t, m, j.ID); got.State != StateInstalled {
+		t.Fatalf("%+v", got)
 	}
 }

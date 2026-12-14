@@ -96,7 +96,8 @@ func (c *Client) scan(snapshot string, keep func(*openface.Manifest) bool, f fun
 			for _, af := range a.Files {
 				e.SizeBytes += af.Size
 			}
-			e.Installable = !a.Pickle && store.CheckFormats(a.Files) == nil
+			e.Installable = !a.Pickle && store.CheckFormats(a.Files) == nil &&
+				(c.Allowed == nil || c.Allowed(a.ModelID, a.Tier, a.License, e.SizeBytes) == nil)
 		}
 		f(e)
 	}

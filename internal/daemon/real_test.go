@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/pclarytx10/llmnet/internal/openface"
+	"github.com/pclarytx10/llmnet/internal/trust"
 )
 
 // TestRealManifest checks that the daemon's stricter rules still accept a
@@ -15,7 +15,9 @@ func TestRealManifest(t *testing.T) {
 	if len(paths) == 0 {
 		t.Skip("no OpenFace fixtures")
 	}
-	m := &Manager{opts: Options{Witnesses: openface.DefaultWitnesses}}
+	// The built-in trust list, with no policy of the user's on top.
+	dir := t.TempDir()
+	m := &Manager{opts: Options{Rules: func() (*trust.Rules, error) { return trust.Load(dir) }}}
 	for _, p := range paths {
 		raw, err := os.ReadFile(p)
 		if err != nil {

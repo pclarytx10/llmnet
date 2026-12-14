@@ -8,17 +8,7 @@ import (
 	"strings"
 
 	"github.com/pclarytx10/llmnet/internal/catalog"
-	"github.com/pclarytx10/llmnet/internal/openface"
-	"github.com/pclarytx10/llmnet/internal/store"
 )
-
-func openCatalog() (*catalog.Client, error) {
-	root, err := store.DefaultRoot()
-	if err != nil {
-		return nil, err
-	}
-	return catalog.New(root, openface.DefaultWitnesses), nil
-}
 
 func cmdSearch(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("search", flag.ExitOnError)
@@ -28,7 +18,7 @@ func cmdSearch(ctx context.Context, args []string) error {
 	limit := fs.Int("limit", 20, "most results to show")
 	all := fs.Bool("all", false, "include unverified and uninstallable models")
 	fs.Parse(args)
-	c, err := openCatalog()
+	c, err := catalog.Open()
 	if err != nil {
 		return err
 	}

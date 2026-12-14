@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/pclarytx10/llmnet/internal/catalog"
 	"github.com/pclarytx10/llmnet/internal/daemonapi"
 	pb "github.com/pclarytx10/llmnet/internal/daemonpb"
 )
@@ -101,7 +102,7 @@ func installModelTool(ctx context.Context, _ *mcp.CallToolRequest, in InstallMod
 	var err error
 	switch {
 	case in.Model != "" && in.Manifest == "" && in.Torrent == "":
-		c, err := openCatalog()
+		c, err := catalog.Open()
 		if err != nil {
 			return nil, JobOutput{}, err
 		}

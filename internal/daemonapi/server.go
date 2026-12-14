@@ -28,6 +28,7 @@ import (
 	"github.com/pclarytx10/llmnet/internal/daemon"
 	pb "github.com/pclarytx10/llmnet/internal/daemonpb"
 	"github.com/pclarytx10/llmnet/internal/store"
+	"github.com/pclarytx10/llmnet/internal/trust"
 )
 
 // A manifest and a .torrent, each at the core's 16 MiB limit, plus framing.
@@ -275,7 +276,7 @@ func apiError(err error, otherwise codes.Code) error {
 	switch {
 	case errors.Is(err, daemon.ErrNotFound):
 		code = codes.NotFound
-	case errors.Is(err, daemon.ErrNotPending), errors.Is(err, daemon.ErrMismatch), errors.Is(err, daemon.ErrNotRunning):
+	case errors.Is(err, daemon.ErrNotPending), errors.Is(err, daemon.ErrMismatch), errors.Is(err, daemon.ErrNotRunning), errors.Is(err, trust.ErrRefused):
 		code = codes.FailedPrecondition
 	case errors.Is(err, daemon.ErrBusy):
 		code = codes.ResourceExhausted

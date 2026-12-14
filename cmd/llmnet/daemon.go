@@ -16,11 +16,13 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/pclarytx10/llmnet/internal/catalog"
 	"github.com/pclarytx10/llmnet/internal/daemon"
 	"github.com/pclarytx10/llmnet/internal/daemonapi"
 	pb "github.com/pclarytx10/llmnet/internal/daemonpb"
 	"github.com/pclarytx10/llmnet/internal/netcheck"
 	"github.com/pclarytx10/llmnet/internal/openface"
+	"github.com/pclarytx10/llmnet/internal/trust"
 )
 
 func cmdDaemon(ctx context.Context) error {
@@ -34,7 +36,15 @@ func cmdDaemon(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return daemonapi.Serve(ctx, socket, daemon.Options{StateDir: filepath.Join(s.Root, "daemon"), Store: s})
+	config, err := trust.ConfigDir()
+	if err != nil {
+		return err
+	}
+	rules := func() (*trust.Rules, error) { return trust.Load(config) }
+	if _, err := rules(); err != nil {
+		return err // better said at start than at the first request
+	}
+	return daemonapi.Serve(ctx, socket, daemon.Options{StateDir: filepath.Join(s.Root, "daemon"), Store: s, Rules: rules})
 }
 
 // withDaemon runs f with a client, and turns gRPC errors into plain ones.
@@ -79,7 +89,7 @@ func cmdRequest(ctx context.Context, args []string) error {
 	req := &pb.RequestInstallRequest{}
 	var err error
 	if byName {
-		c, err := openCatalog()
+		c, err := catalog.Open()
 		if err != nil {
 			return err
 		}

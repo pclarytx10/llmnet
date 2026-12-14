@@ -34,6 +34,7 @@ Usage:
   llmnet verify --bundle model.sig --identity ID --issuer URL [--trusted-root root.json] <dir>
   llmnet install (--openface-manifest m.json | --bundle model.sig (--key key.pub | --identity ID --issuer URL)) [--yes] <quarantine-dir>
   llmnet attest (--openface-manifest m.json | --bundle model.sig (--key key.pub | --identity ID --issuer URL))
+  llmnet trust [show | block ID | unblock ID | add-witness NAME KEY | remove-witness NAME]
   llmnet daemon        run the daemon (standard mode)
   llmnet search [--format gguf] [--max-gb N] [--license ID] [--all] [words...]   search the catalog
   llmnet request <name | model-id>   ask the daemon to install a catalog model
@@ -70,6 +71,8 @@ func main() {
 		err = cmdInstall(os.Args[2:])
 	case "attest":
 		err = cmdAttest(os.Args[2:])
+	case "trust":
+		err = cmdTrust(os.Args[2:])
 	case "daemon":
 		err = cmdDaemon(ctx)
 	case "search":

@@ -26,6 +26,7 @@ import (
 	"github.com/pclarytx10/llmnet/internal/modelid"
 	"github.com/pclarytx10/llmnet/internal/openface"
 	"github.com/pclarytx10/llmnet/internal/store"
+	"github.com/pclarytx10/llmnet/internal/trust"
 )
 
 // State is where a job is. Only Approve moves a job out of StatePending
@@ -107,9 +108,12 @@ type record struct {
 type Options struct {
 	StateDir  string
 	Store     *store.Store
-	Witnesses []openface.Witness // default: OpenFace's pinned keys, until there are trust lists
-	Fetch     Fetcher            // default: the BitTorrent back end
-	Now       func() time.Time
+	Witnesses []openface.Witness // used when Rules is nil; default OpenFace's pinned keys
+	// Rules returns the trust list and policy in force. It is read for every
+	// request, approval and download, so changes apply without a restart.
+	Rules func() (*trust.Rules, error)
+	Fetch Fetcher // default: the BitTorrent back end
+	Now   func() time.Time
 }
 
 // Manager owns the install jobs.
@@ -156,6 +160,12 @@ func Open(o Options) (*Manager, error) {
 	}
 	if err := os.Chmod(o.StateDir, 0o700); err != nil {
 		return nil, err
+	}
+	if o.Rules == nil {
+		witnesses := o.Witnesses
+		o.Rules = func() (*trust.Rules, error) {
+			return &trust.Rules{Witnesses: witnesses, Licenses: []string{"*"}, MinTier: "mirror_attested"}, nil
+		}
 	}
 	m := &Manager{opts: o, slot: make(chan struct{}, 1), jobs: map[string]*record{}, cancels: map[string]context.CancelFunc{}}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
@@ -255,6 +265,14 @@ func (m *Manager) Approve(id, modelID string, c Caller) (Job, error) {
 	return m.decide(id, c, "approve", func(r *record) error {
 		if r.ModelID != modelID {
 			return ErrMismatch
+		}
+		// The rules may have changed since the request.
+		rules, err := m.opts.Rules()
+		if err != nil {
+			return err
+		}
+		if err := rules.Check(r.ModelID, r.Tier, r.License, r.SizeBytes); err != nil {
+			return err
 		}
 		r.State = StateDownloading
 		return nil
@@ -529,7 +547,11 @@ func (m *Manager) verify(manifest, torrentFile []byte) (*verified, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read manifest: %w", err)
 	}
-	a, err := openface.Verify(man, m.opts.Witnesses, modelid.DefaultIgnore)
+	rules, err := m.opts.Rules()
+	if err != nil {
+		return nil, fmt.Errorf("trust list and policy: %w", err)
+	}
+	a, err := openface.Verify(man, rules.Witnesses, modelid.DefaultIgnore)
 	if err != nil {
 		return nil, err
 	}
@@ -546,6 +568,9 @@ func (m *Manager) verify(manifest, torrentFile []byte) (*verified, error) {
 	v := &verified{attested: a}
 	for _, f := range a.Files {
 		v.size += f.Size
+	}
+	if err := rules.Check(a.ModelID, a.Tier, a.License, v.size); err != nil {
+		return nil, err
 	}
 	v.source, err = source(man, torrentFile)
 	if err != nil {
