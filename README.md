@@ -2,7 +2,7 @@
 
 > Working name. Status: Phase 0 spike done; Phase 1 (agent MVP) in planning.
 
-An open-source peer-to-peer network for open-weight LLMs. It uses BitTorrent-style swarming and post-quantum encryption, and Tor-based anonymity is optional. A signed transparency log records who published each model. An MCP server lets coding agents search for, verify and, with a person's approval, install models.
+Signed model delivery that agents can request and people approve. It uses BitTorrent-style swarming and post-quantum encryption, and Tor-based anonymity is optional. A signed transparency log records who published each model. An MCP server lets coding agents search for, verify and, with a person's approval, install models.
 
 ## Why
 
