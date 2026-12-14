@@ -16,6 +16,7 @@ import (
 	"github.com/pclarytx10/llmnet/internal/daemonapi"
 	pb "github.com/pclarytx10/llmnet/internal/daemonpb"
 	"github.com/pclarytx10/llmnet/internal/store"
+	"github.com/pclarytx10/llmnet/internal/trust"
 )
 
 // Source reads for one kind of client: daemonapi.ClientCLI or ClientMCP.
@@ -103,5 +104,21 @@ func (s Source) Path(ctx context.Context, id string) (string, *store.Receipt, er
 	if err != nil {
 		return "", nil, err
 	}
-	return st.Path(id)
+	dir, receipt, err = st.Path(id)
+	if err != nil {
+		return "", nil, err
+	}
+	// Without a daemon to ask, apply the same rules here.
+	config, err := trust.ConfigDir()
+	if err != nil {
+		return "", nil, err
+	}
+	rules, err := trust.Load(config)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := rules.Allows(receipt.ModelID); err != nil {
+		return "", nil, err
+	}
+	return dir, receipt, nil
 }

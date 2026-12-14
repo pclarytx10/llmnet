@@ -30,6 +30,7 @@ The daemon downloads or deletes nothing until a person approves that one job, wh
 - The structure of safetensors, GGUF and config files, in a process with no network or file access.
 - That chat templates don't use the known ways of escaping into Python.
 - Your policy: size, license, tier and block list.
+- Your organization's [registry](registry.md), if one is set. It and the block list are also checked each time a model's path is asked for.
 
 ## What none of this catches
 

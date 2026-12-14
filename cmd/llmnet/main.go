@@ -25,6 +25,7 @@ import (
 	"github.com/pclarytx10/llmnet/internal/openface"
 	"github.com/pclarytx10/llmnet/internal/sandbox"
 	"github.com/pclarytx10/llmnet/internal/store"
+	"github.com/pclarytx10/llmnet/internal/trust"
 	"github.com/pclarytx10/llmnet/internal/upstream"
 )
 
@@ -41,6 +42,8 @@ Usage:
   llmnet install (--openface-manifest m.json | --bundle model.sig (--key key.pub | --identity ID --issuer URL)) [--yes] <quarantine-dir>
   llmnet attest (--openface-manifest m.json | --bundle model.sig (--key key.pub | --identity ID --issuer URL))
   llmnet trust [show | block ID | unblock ID | add-witness NAME KEY | remove-witness NAME]
+  llmnet registry keygen NAME | add ID | remove ID | sign --key NAME.key
+  llmnet registry use [--key NAME.pub] registry.json | show | off
   llmnet setup [--system]   write a service file, or print the higher-security setup script
   llmnet daemon [--system]  run the daemon
   llmnet migrate [--from DIR]   move a standard-mode store to higher security
@@ -90,6 +93,8 @@ func main() {
 		err = cmdAttest(os.Args[2:])
 	case "trust":
 		err = cmdTrust(os.Args[2:])
+	case "registry":
+		err = cmdRegistry(ctx, os.Args[2:])
 	case "setup":
 		err = cmdSetup(os.Args[2:])
 	case "daemon":
@@ -372,6 +377,18 @@ func cmdInstall(args []string) error {
 		}
 	}
 
+	config, err := trust.ConfigDir()
+	if err != nil {
+		return err
+	}
+	rules, err := trust.Load(config)
+	if err != nil {
+		return err
+	}
+	if err := rules.Allows(r.ModelID); err != nil {
+		return fmt.Errorf("not installed: %w", err)
+	}
+
 	var size int64
 	for _, f := range onDisk {
 		size += f.Size
@@ -500,7 +517,7 @@ func signedReceipt(ofManifest, bundle string, spec mcpserver.SignerSpec, witness
 		r = store.Receipt{ModelID: a.ModelID, Tier: a.Tier, Source: "openface", Name: a.RepoID,
 			Revision: a.Revision, Upstream: a.Upstream, Signer: "witness " + a.Witness, License: a.License, Files: a.Files}
 	} else {
-		trust, err := spec.Trust()
+		accept, err := spec.Trust()
 		if err != nil {
 			return r, err
 		}
@@ -508,7 +525,7 @@ func signedReceipt(ofManifest, bundle string, spec mcpserver.SignerSpec, witness
 		if err != nil {
 			return r, err
 		}
-		st, signer, err := oms.VerifyBundle(b, trust)
+		st, signer, err := oms.VerifyBundle(b, accept)
 		if err != nil {
 			return r, fmt.Errorf("not installed: %w", err)
 		}

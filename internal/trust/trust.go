@@ -1,10 +1,10 @@
 // Package trust decides what may be installed: whose signatures count, and
 // the limits the user's policy puts on top.
 //
-// It has three layers: the list built into the binary, the user's own
-// additions (trust.json) and the policy file (policy.toml). Anything that
-// can't be read or understood is an error, so a damaged file stops installs
-// rather than loosening them.
+// It has four layers: the list built into the binary, the user's own
+// additions (trust.json), the policy file (policy.toml) and, if one is set,
+// an organization's registry of approved models. Anything that can't be read
+// or understood stops installs rather than loosening them.
 //
 // A signed, updatable default list (design decision D4) is not built yet: it
 // needs the llmnet-trust repository and the offline key to pin.
@@ -22,8 +22,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/pclarytx10/llmnet/internal/openface"
+	"github.com/pclarytx10/llmnet/internal/registry"
 	"github.com/pclarytx10/llmnet/internal/store"
 )
 
@@ -56,6 +58,8 @@ type Rules struct {
 	// AllowUnconfirmed lets a mirror-attested model be requested when Hugging
 	// Face gives no answer to compare with. A mismatch is always refused.
 	AllowUnconfirmed bool
+	// Registry, if set, limits models to an organization's approved list.
+	Registry *registry.Installed
 }
 
 // ErrRefused wraps every refusal of a model by the rules.
@@ -66,15 +70,34 @@ func (r *Rules) Check(modelID, tier, license string, size int64) error {
 	refuse := func(format string, a ...any) error {
 		return fmt.Errorf("%w: "+format, append([]any{ErrRefused}, a...)...)
 	}
+	if err := r.Allows(modelID); err != nil {
+		return err
+	}
 	switch {
-	case slices.Contains(r.Blocked, modelID):
-		return refuse("this model is blocked")
 	case store.TierRank(tier) < store.TierRank(r.MinTier):
 		return refuse("it is %s and the policy needs %s", tier, r.MinTier)
 	case r.MaxBytes > 0 && size > r.MaxBytes:
 		return refuse("it is %d bytes, over the policy's limit of %d", size, r.MaxBytes)
 	case !slices.Contains(r.Licenses, "*") && !slices.ContainsFunc(r.Licenses, func(l string) bool { return strings.EqualFold(l, license) }):
 		return refuse("license %q is not on the allowed list", license)
+	}
+	return nil
+}
+
+// Allows reports why a model may not be used at all: it is blocked, or a
+// registry is in force and doesn't approve it. Unlike the policy's limits,
+// this also applies to models already installed.
+func (r *Rules) Allows(modelID string) error {
+	switch {
+	case slices.Contains(r.Blocked, modelID):
+		return fmt.Errorf("%w: this model is blocked", ErrRefused)
+	case r.Registry == nil:
+		return nil
+	case r.Registry.Err != nil:
+		return fmt.Errorf("%w: no model is approved while the registry can't be read: %w", ErrRefused, r.Registry.Err)
+	}
+	if err := r.Registry.List.Approved(modelID, time.Now()); err != nil {
+		return fmt.Errorf("%w: %w", ErrRefused, err)
 	}
 	return nil
 }
@@ -128,6 +151,7 @@ func loadRules(dir string) (*Rules, error) {
 		r.Witnesses = append(r.Witnesses, openface.Witness{Name: w.Name, PublicKey: key})
 	}
 	r.Blocked = append(r.Blocked, local.Blocked...)
+	r.Registry = registry.Load(dir)
 	if err := readPolicy(filepath.Join(dir, "policy.toml"), r); err != nil {
 		return nil, fmt.Errorf("policy.toml: %w", err)
 	}

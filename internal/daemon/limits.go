@@ -68,7 +68,21 @@ func (m *Manager) Model(id string, c Caller) (string, *store.Receipt, error) {
 		what += " " + r.ModelID
 	}
 	m.Read(what, "", c)
-	return dir, r, err
+	if err != nil {
+		return "", nil, err
+	}
+	// A model can lose its approval after it was installed.
+	rules, err := m.opts.Rules()
+	if err != nil {
+		return "", nil, err
+	}
+	if err := rules.Allows(r.ModelID); err != nil {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.audit("get_model_refused "+r.ModelID, nil, c, err.Error())
+		return "", nil, err
+	}
+	return dir, r, nil
 }
 
 // Read notes in the audit log that a caller looked at jobs: what it called,

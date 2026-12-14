@@ -31,7 +31,7 @@ func cmdTrust(args []string) error {
 		}
 		return printJSON(map[string]any{"config_dir": dir, "witnesses": witnesses, "blocked": r.Blocked,
 			"min_tier": r.MinTier, "max_size_bytes": r.MaxBytes, "max_store_bytes": r.MaxStoreBytes, "max_download_bytes_per_s": r.MaxRate, "licenses": r.Licenses,
-			"allow_unconfirmed_upstream": r.AllowUnconfirmed})
+			"allow_unconfirmed_upstream": r.AllowUnconfirmed, "registry": registrySummary(r.Registry)})
 	}
 	l, err := trust.ReadLocal(dir)
 	if err != nil {

@@ -313,7 +313,7 @@ func (s *server) ListModels(ctx context.Context, _ *pb.ListModelsRequest) (*pb.L
 func (s *server) GetModel(ctx context.Context, r *pb.GetModelRequest) (*pb.Model, error) {
 	dir, receipt, err := s.m.Model(r.ModelId, caller(ctx))
 	if err != nil {
-		return nil, status.Error(codes.NotFound, err.Error())
+		return nil, apiError(err, codes.NotFound)
 	}
 	b, err := json.Marshal(receipt)
 	if err != nil {

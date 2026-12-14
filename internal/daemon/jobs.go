@@ -745,6 +745,14 @@ func (m *Manager) run(ctx context.Context, id string) error {
 	if cancelled {
 		return errCancelled
 	}
+	// Approval may have been withdrawn while it downloaded.
+	rules, err := m.opts.Rules()
+	if err != nil {
+		return err
+	}
+	if err := rules.Allows(v.attested.ModelID); err != nil {
+		return err
+	}
 	path, err := m.opts.Store.Install(dir, store.Receipt{
 		ModelID: v.attested.ModelID, Tier: v.attested.Tier, Source: "openface",
 		Name: v.attested.RepoID, Revision: v.attested.Revision, Upstream: v.attested.Upstream,
