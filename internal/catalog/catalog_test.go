@@ -118,3 +118,32 @@ func TestSearchAndFind(t *testing.T) {
 		t.Fatal("offline:", warning, err)
 	}
 }
+
+func TestFilters(t *testing.T) {
+	for name, want := range map[string]float64{
+		"mlx-community/Qwen2.5-0.5B-Instruct-4bit": 0.5, "org/llama-7b": 7, "org/SmolLM-135M": 0.135,
+		"org/model-4bit": 0, "org/bge-m3": 0, "org/7B_chat": 7,
+	} {
+		if got := params(name); got != want {
+			t.Errorf("params(%s) = %v, want %v", name, got, want)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	if err := os.WriteFile(path, []byte(lines(t)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := &Client{Witnesses: openface.DefaultWitnesses}
+	for _, tc := range []struct {
+		q    Query
+		want int
+	}{
+		{Query{Tag: "qwen2"}, 1}, {Query{Tag: "qwen"}, 0},
+		{Query{Quantization: "4-bit"}, 1}, {Query{Quantization: "8bit"}, 0},
+		{Query{MaxParams: 1}, 1}, {Query{MaxParams: 0.1}, 0},
+		{Query{MinTier: "mirror_attested", All: true}, 1}, {Query{MinTier: "publisher_signed", All: true}, 0},
+	} {
+		if _, total, err := c.Search(path, tc.q); err != nil || total != tc.want {
+			t.Errorf("%+v matched %d (%v), want %d", tc.q, total, err, tc.want)
+		}
+	}
+}

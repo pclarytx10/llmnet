@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/pclarytx10/llmnet/internal/modelid"
@@ -20,12 +22,20 @@ import (
 // Query selects models. The zero value matches every installable,
 // mirror-attested model.
 type Query struct {
-	Text     string // words that must all appear in the name or tags
-	Format   string // safetensors or gguf
-	License  string
-	MaxBytes int64
-	All      bool // include unverified, uninstallable and weightless models
-	Limit    int  // default 20
+	Text string // words that must all appear in the name or tags
+	Tag  string // a whole catalog tag: an architecture or a task
+	// Quantization must appear in the name or a weight file's name, ignoring
+	// case, dashes and underscores: 4bit, q4_k_m.
+	Quantization string
+	// MaxParams is the most parameters, in billions, judged from the name; a
+	// model whose name gives none is left out.
+	MaxParams float64
+	MinTier   string
+	Format    string // safetensors or gguf
+	License   string
+	MaxBytes  int64
+	All       bool // include unverified, uninstallable and weightless models
+	Limit     int  // default 20
 }
 
 // Result is one model. Every string in it has been checked to hold only
@@ -104,6 +114,37 @@ func (c *Client) scan(snapshot string, keep func(*openface.Manifest) bool, f fun
 	return lines.Err()
 }
 
+func squash(s string) string {
+	return strings.NewReplacer("-", "", "_", "").Replace(strings.ToLower(s))
+}
+
+func quantized(m *openface.Manifest, q string) bool {
+	q = squash(q)
+	return strings.Contains(squash(m.RepoID), q) || slices.ContainsFunc(m.Files, func(f openface.FileEntry) bool {
+		return weightFormats[strings.ToLower(path.Ext(f.Path))] && strings.Contains(squash(f.Path), q)
+	})
+}
+
+// paramCount finds "0.5B", "7b" or "135M" standing alone in a name. "4bit" is
+// not one.
+var paramCount = regexp.MustCompile(`(?i)(?:^|[-_/ ])(\d+(?:\.\d+)?)([bm])(?:$|[-_. ])`)
+
+// params is the parameter count in billions that name states, or 0.
+func params(name string) float64 {
+	m := paramCount.FindStringSubmatch(path.Base(name))
+	if m == nil {
+		return 0
+	}
+	n, err := strconv.ParseFloat(m[1], 64)
+	if err != nil {
+		return 0
+	}
+	if strings.EqualFold(m[2], "m") {
+		n /= 1000
+	}
+	return n
+}
+
 // Search returns the models matching q, best seeded first, and how many
 // matched before the limit.
 func (c *Client) Search(snapshot string, q Query) ([]Result, int, error) {
@@ -117,8 +158,20 @@ func (c *Client) Search(snapshot string, q Query) ([]Result, int, error) {
 				return false
 			}
 		}
+		if q.Tag != "" && !slices.ContainsFunc(m.Tags, func(t string) bool { return strings.EqualFold(t, q.Tag) }) {
+			return false
+		}
+		if q.Quantization != "" && !quantized(m, q.Quantization) {
+			return false
+		}
+		if n := params(m.RepoID); q.MaxParams > 0 && (n == 0 || n > q.MaxParams) {
+			return false
+		}
 		return q.License == "" || strings.EqualFold(q.License, m.License)
 	}, func(e Entry) {
+		if q.MinTier != "" && store.TierRank(e.Tier) < store.TierRank(q.MinTier) {
+			return
+		}
 		// Without weights there is nothing to run.
 		if (!q.All && (!e.Installable || len(e.Formats) == 0)) || (q.MaxBytes > 0 && e.SizeBytes > q.MaxBytes) ||
 			(format != "" && !slices.Contains(e.Formats, format)) {

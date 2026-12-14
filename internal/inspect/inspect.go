@@ -30,6 +30,8 @@ type Report struct {
 	SizeBytes int64    `json:"size_bytes"`
 	Formats   []string `json:"formats,omitempty"`
 	Files     []File   `json:"files"`
+	// DownloadSeconds assumes a steady 100 Mbit/s; the real speed isn't known.
+	DownloadSeconds int64 `json:"download_seconds_at_100mbit"`
 
 	Proves       string `json:"proves"`
 	DoesNotProve string `json:"does_not_prove"`
@@ -67,6 +69,7 @@ func Model(c *catalog.Client, snapshot, ref string, installed *store.Store) (*Re
 		Proves:       "a witness on your trust list checked that these files match the upstream repo at that revision",
 		DoesNotProve: "that the publisher made or approved them, or that the weights are safe: a compromised upstream account is attested faithfully, and a backdoor in the weights isn't detected",
 		Installable:  true, Protection: daemonapi.CurrentMode(),
+		DownloadSeconds: (e.SizeBytes*8 + 99_999_999) / 100_000_000,
 	}
 	for _, f := range a.Files {
 		p := f.Path

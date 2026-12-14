@@ -259,12 +259,13 @@ Later the same day, on the code with search, policy and the parser sandbox:
 
 - [x] Catalog client (D5): the whole catalog is cached for an hour and
       searched locally; a blocked host is reported.
-- [ ] `search_models`. Built: words, format, license, size; only installable
-      models with a trusted signature unless asked. Not yet: architecture,
-      parameters, quantization, task and `min_tier` filters.
-- [ ] `inspect_model`: signed fields only, trust path, source health
-      (seeders, web seeds), estimated download time. Built: all but the time
-      estimate; seeders are the catalog's claim and web seeds aren't probed.
+- [x] `search_models`: words, format, license, size, catalog tag
+      (architecture or task), quantization, parameter count and `min_tier`;
+      only installable models with a trusted signature unless asked.
+      Quantization and parameter count are read from names.
+- [x] `inspect_model`: signed fields only, trust path, source health
+      (seeders, web seeds), estimated download time. Seeders are the catalog's
+      claim, web seeds aren't probed, and the time assumes 100 Mbit/s.
 - [x] `check_fit`: local VRAM/RAM/disk against the model's size and
       quantization. An estimate from file sizes: weights plus 20%. GPU memory
       is read from `nvidia-smi` only, and is untested on real GPU hardware.
@@ -278,18 +279,15 @@ Later the same day, on the code with search, policy and the parser sandbox:
       name from search, or a manifest path. No `dry_run` yet.
 - [x] `search_models`.
 - [x] `remove_model`, `inspect_model` and `check_fit`.
-- [ ] `get_model_path` adds suggested settings for llama.cpp, vLLM and
-      Ollama.
+- [x] `get_model_path` adds suggested settings for llama.cpp, vLLM and
+      Ollama. The suggestions haven't been run against those programs.
 - [x] Limit what a tool can reach: paths only in the model store and folders
       named with `llmnet mcp --allow-dir`, and `check_network` only on the
       services llmnet depends on.
-- [ ] Contract tests: every tool's output schema, no free text, tier on
-      every result. Built: output schemas, path and host limits, and hostile
-      file names and network text kept out of results. Not yet: a check for a
-      tier on every result.
-- [ ] Prompt-injection test set: hostile model names, descriptions and
-      manifests, checked to come out fenced or refused. Built: file names and
-      network text.
+- [x] Contract tests: every tool's output schema, no free text, tier on
+      every result.
+- [x] Prompt-injection test set: hostile model names, descriptions and
+      manifests, checked to come out fenced or refused.
 
 ### 6. Install pipeline hardening
 
