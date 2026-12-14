@@ -1,0 +1,220 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/pclarytx10/llmnet/internal/daemon"
+	"github.com/pclarytx10/llmnet/internal/daemonapi"
+	pb "github.com/pclarytx10/llmnet/internal/daemonpb"
+	"github.com/pclarytx10/llmnet/internal/netcheck"
+	"github.com/pclarytx10/llmnet/internal/openface"
+)
+
+func cmdDaemon(ctx context.Context) error {
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM) // how systemd and launchd stop it
+	defer stop()
+	s, err := openStore()
+	if err != nil {
+		return err
+	}
+	socket, err := daemonapi.DefaultSocket()
+	if err != nil {
+		return err
+	}
+	return daemonapi.Serve(ctx, socket, daemon.Options{StateDir: filepath.Join(s.Root, "daemon"), Store: s})
+}
+
+// withDaemon runs f with a client, and turns gRPC errors into plain ones.
+func withDaemon(f func(pb.DaemonClient) error) error {
+	socket, err := daemonapi.DefaultSocket()
+	if err != nil {
+		return err
+	}
+	c, closeClient, err := daemonapi.Dial(socket)
+	if err != nil {
+		return err
+	}
+	defer closeClient()
+	err = f(c)
+	if st, ok := status.FromError(err); ok && err != nil {
+		if st.Code() == codes.Unavailable {
+			return fmt.Errorf("can't reach the daemon at %s; start it with `llmnet daemon`", socket)
+		}
+		return fmt.Errorf("%s", st.Message())
+	}
+	return err
+}
+
+func printProto(m proto.Message) error {
+	b, err := protojson.MarshalOptions{Multiline: true, UseProtoNames: true}.Marshal(m)
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(b))
+	return nil
+}
+
+func cmdRequest(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("request", flag.ExitOnError)
+	manifest := fs.String("openface-manifest", "", "OpenFace manifest JSON")
+	torrent := fs.String("torrent", "", "the model's .torrent file (default: the manifest's magnet link)")
+	fs.Parse(args)
+	if fs.NArg() != 0 || *manifest == "" {
+		return fmt.Errorf("usage: llmnet request --openface-manifest m.json [--torrent m.torrent]")
+	}
+	req := &pb.RequestInstallRequest{}
+	var err error
+	if req.Manifest, err = os.ReadFile(*manifest); err != nil {
+		return err
+	}
+	if *torrent != "" {
+		if req.Torrent, err = os.ReadFile(*torrent); err != nil {
+			return err
+		}
+	} else {
+		warnMagnetOnly(ctx, req.Manifest)
+	}
+	return withDaemon(func(c pb.DaemonClient) error {
+		j, err := c.RequestInstall(ctx, req)
+		if err != nil {
+			return err
+		}
+		if j.State == pb.Job_STATE_PENDING_APPROVAL {
+			fmt.Fprintf(os.Stderr, "waiting for approval, code %s: run `llmnet approve %s`\n", j.Code, j.Id)
+		}
+		return printProto(j)
+	})
+}
+
+func cmdJobs(ctx context.Context) error {
+	return withDaemon(func(c pb.DaemonClient) error {
+		r, err := c.ListJobs(ctx, &pb.ListJobsRequest{})
+		if err != nil {
+			return err
+		}
+		return printProto(r)
+	})
+}
+
+func cmdStatus(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("status", flag.ExitOnError)
+	wait := fs.Bool("wait", false, "follow the job until it finishes")
+	fs.Parse(args)
+	if fs.NArg() != 1 {
+		return fmt.Errorf("usage: llmnet status [--wait] <job-id>")
+	}
+	req := &pb.GetJobRequest{JobId: fs.Arg(0)}
+	return withDaemon(func(c pb.DaemonClient) error {
+		if !*wait {
+			j, err := c.GetJob(ctx, req)
+			if err != nil {
+				return err
+			}
+			return printProto(j)
+		}
+		stream, err := c.InstallStatus(ctx, req)
+		if err != nil {
+			return err
+		}
+		var last *pb.Job
+		for {
+			j, err := stream.Recv()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				return err
+			}
+			last = j
+			if j.State == pb.Job_STATE_DOWNLOADING && j.TotalBytes == 0 {
+				fmt.Fprintf(os.Stderr, "\r\x1b[K%s: waiting for a peer to send the file list", j.State)
+			} else {
+				fmt.Fprintf(os.Stderr, "\r\x1b[K%-22s %d / %d bytes", j.State, j.DoneBytes, j.TotalBytes)
+			}
+		}
+		fmt.Fprintln(os.Stderr)
+		if err := printProto(last); err != nil {
+			return err
+		}
+		if last.State != pb.Job_STATE_INSTALLED {
+			os.Exit(3)
+		}
+		return nil
+	})
+}
+
+// warnMagnetOnly says what a request with no .torrent depends on. The daemon
+// verifies the manifest; this only reads its magnet link.
+func warnMagnetOnly(ctx context.Context, manifest []byte) {
+	m, err := openface.Parse(manifest)
+	if err != nil {
+		return // the daemon will say what is wrong
+	}
+	fmt.Fprintln(os.Stderr, "note: without --torrent, nothing downloads until a BitTorrent peer sends the file list")
+	warnBlocked(netcheck.CheckAll(ctx, netcheck.MagnetWebSeedHosts(m.MagnetURI), netcheck.Options{}), "web seed")
+}
+
+// cmdApprove shows a waiting request and asks the person at the terminal.
+// There is deliberately no --yes.
+func cmdApprove(ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return fmt.Errorf("usage: llmnet approve <job-id>")
+	}
+	return withDaemon(func(c pb.DaemonClient) error {
+		j, err := c.GetJob(ctx, &pb.GetJobRequest{JobId: args[0]})
+		if err != nil {
+			return err
+		}
+		if j.State != pb.Job_STATE_PENDING_APPROVAL {
+			return fmt.Errorf("job %s is not waiting for approval (%s)", j.Id, j.State)
+		}
+		fmt.Fprintf(os.Stderr, "Request %s\n  install:  %s\n  tier:     %s\n  signer:   %s\n", j.Code, j.Name, j.Tier, j.Signer)
+		if j.Upstream != "" {
+			fmt.Fprintf(os.Stderr, "  upstream: %s\n", j.Upstream)
+		}
+		if j.License != "" {
+			fmt.Fprintf(os.Stderr, "  license:  %s\n", j.License)
+		}
+		fmt.Fprintf(os.Stderr, "  size:     %.1f MB in %d files\n  model ID: %s\n  expires:  in %s\n",
+			float64(j.SizeBytes)/1e6, j.FileCount, j.ModelId, time.Until(j.Expires.AsTime()).Round(time.Second))
+		if j.Tier == "mirror_attested" {
+			fmt.Fprintln(os.Stderr, "  note:     a witness checked these files match the upstream commit; the publisher did not sign them")
+		}
+		if !confirm("Approve? [y/N] ") {
+			fmt.Fprintf(os.Stderr, "not approved; to refuse it, run `llmnet deny %s`\n", j.Id)
+			os.Exit(3)
+		}
+		j, err = c.Approve(ctx, &pb.ApproveRequest{JobId: j.Id, ModelId: j.ModelId})
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "approved; follow it with `llmnet status --wait %s`\n", j.Id)
+		return nil
+	})
+}
+
+func cmdDeny(ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return fmt.Errorf("usage: llmnet deny <job-id>")
+	}
+	return withDaemon(func(c pb.DaemonClient) error {
+		j, err := c.Deny(ctx, &pb.DenyRequest{JobId: args[0]})
+		if err != nil {
+			return err
+		}
+		return printProto(j)
+	})
+}
