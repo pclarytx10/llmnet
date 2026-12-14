@@ -13,6 +13,9 @@ option go_package = "github.com/pclarytx10/llmnet/internal/daemonpb";
 service Daemon {
   // RequestInstall records a request that waits for a person's approval.
   rpc RequestInstall(RequestInstallRequest) returns (Job);
+  // RequestRemove records a request to remove an installed model, which also
+  // waits for a person's approval.
+  rpc RequestRemove(RequestRemoveRequest) returns (Job);
   rpc GetJob(GetJobRequest) returns (Job);
   rpc ListJobs(ListJobsRequest) returns (ListJobsResponse);
   // InstallStatus sends the job now and on each change, and ends once the job
@@ -27,6 +30,10 @@ service Daemon {
 message RequestInstallRequest {
   bytes manifest = 1; // OpenFace manifest JSON
   bytes torrent = 2; // optional .torrent matching the manifest
+}
+
+message RequestRemoveRequest {
+  string model_id = 1;
 }
 
 message GetJobRequest {
@@ -67,6 +74,8 @@ message Job {
     STATE_DENIED = 6;
     STATE_EXPIRED = 7;
     STATE_CANCELLED = 8;
+    STATE_REMOVING = 9;
+    STATE_REMOVED = 10;
   }
   string id = 1;
   string code = 2;
@@ -85,4 +94,5 @@ message Job {
   int64 total_bytes = 15;
   string path = 16;
   string error = 17;
+  string kind = 18; // empty for an install, "remove" for a removal
 }

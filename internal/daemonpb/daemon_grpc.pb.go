@@ -25,6 +25,7 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	Daemon_RequestInstall_FullMethodName = "/llmnet.daemon.v1.Daemon/RequestInstall"
+	Daemon_RequestRemove_FullMethodName  = "/llmnet.daemon.v1.Daemon/RequestRemove"
 	Daemon_GetJob_FullMethodName         = "/llmnet.daemon.v1.Daemon/GetJob"
 	Daemon_ListJobs_FullMethodName       = "/llmnet.daemon.v1.Daemon/ListJobs"
 	Daemon_InstallStatus_FullMethodName  = "/llmnet.daemon.v1.Daemon/InstallStatus"
@@ -39,6 +40,9 @@ const (
 type DaemonClient interface {
 	// RequestInstall records a request that waits for a person's approval.
 	RequestInstall(ctx context.Context, in *RequestInstallRequest, opts ...grpc.CallOption) (*Job, error)
+	// RequestRemove records a request to remove an installed model, which also
+	// waits for a person's approval.
+	RequestRemove(ctx context.Context, in *RequestRemoveRequest, opts ...grpc.CallOption) (*Job, error)
 	GetJob(ctx context.Context, in *GetJobRequest, opts ...grpc.CallOption) (*Job, error)
 	ListJobs(ctx context.Context, in *ListJobsRequest, opts ...grpc.CallOption) (*ListJobsResponse, error)
 	// InstallStatus sends the job now and on each change, and ends once the job
@@ -62,6 +66,16 @@ func (c *daemonClient) RequestInstall(ctx context.Context, in *RequestInstallReq
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Job)
 	err := c.cc.Invoke(ctx, Daemon_RequestInstall_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonClient) RequestRemove(ctx context.Context, in *RequestRemoveRequest, opts ...grpc.CallOption) (*Job, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Job)
+	err := c.cc.Invoke(ctx, Daemon_RequestRemove_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -143,6 +157,9 @@ func (c *daemonClient) Cancel(ctx context.Context, in *CancelRequest, opts ...gr
 type DaemonServer interface {
 	// RequestInstall records a request that waits for a person's approval.
 	RequestInstall(context.Context, *RequestInstallRequest) (*Job, error)
+	// RequestRemove records a request to remove an installed model, which also
+	// waits for a person's approval.
+	RequestRemove(context.Context, *RequestRemoveRequest) (*Job, error)
 	GetJob(context.Context, *GetJobRequest) (*Job, error)
 	ListJobs(context.Context, *ListJobsRequest) (*ListJobsResponse, error)
 	// InstallStatus sends the job now and on each change, and ends once the job
@@ -164,6 +181,9 @@ type UnimplementedDaemonServer struct{}
 
 func (UnimplementedDaemonServer) RequestInstall(context.Context, *RequestInstallRequest) (*Job, error) {
 	return nil, status.Error(codes.Unimplemented, "method RequestInstall not implemented")
+}
+func (UnimplementedDaemonServer) RequestRemove(context.Context, *RequestRemoveRequest) (*Job, error) {
+	return nil, status.Error(codes.Unimplemented, "method RequestRemove not implemented")
 }
 func (UnimplementedDaemonServer) GetJob(context.Context, *GetJobRequest) (*Job, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetJob not implemented")
@@ -218,6 +238,24 @@ func _Daemon_RequestInstall_Handler(srv interface{}, ctx context.Context, dec fu
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(DaemonServer).RequestInstall(ctx, req.(*RequestInstallRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Daemon_RequestRemove_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RequestRemoveRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServer).RequestRemove(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Daemon_RequestRemove_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServer).RequestRemove(ctx, req.(*RequestRemoveRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -333,6 +371,10 @@ var Daemon_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RequestInstall",
 			Handler:    _Daemon_RequestInstall_Handler,
+		},
+		{
+			MethodName: "RequestRemove",
+			Handler:    _Daemon_RequestRemove_Handler,
 		},
 		{
 			MethodName: "GetJob",

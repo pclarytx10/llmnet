@@ -225,10 +225,28 @@ func cmdStatus(ctx context.Context, args []string) error {
 		if err := printProto(last); err != nil {
 			return err
 		}
-		if last.State != pb.Job_STATE_INSTALLED {
+		if last.State != pb.Job_STATE_INSTALLED && last.State != pb.Job_STATE_REMOVED {
 			os.Exit(3)
 		}
 		return nil
+	})
+}
+
+// cmdRemove asks the daemon to remove a model. Like an install, it happens
+// only once a person approves.
+func cmdRemove(ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return fmt.Errorf("usage: llmnet remove <model-id>")
+	}
+	return withDaemon(func(c pb.DaemonClient) error {
+		j, err := c.RequestRemove(ctx, &pb.RequestRemoveRequest{ModelId: args[0]})
+		if err != nil {
+			return err
+		}
+		if j.State == pb.Job_STATE_PENDING_APPROVAL {
+			fmt.Fprintf(os.Stderr, "waiting for approval, code %s: run `%s`\n", j.Code, daemonapi.ApproveCommand(j.Id))
+		}
+		return printProto(j)
 	})
 }
 
@@ -302,7 +320,11 @@ func cmdApprove(ctx context.Context, args []string) error {
 		if j.State != pb.Job_STATE_PENDING_APPROVAL {
 			return fmt.Errorf("job %s is not waiting for approval (%s)", j.Id, j.State)
 		}
-		fmt.Fprintf(os.Stderr, "Request %s\n  install:  %s\n  tier:     %s\n  signer:   %s\n", j.Code, j.Name, j.Tier, j.Signer)
+		action := "install:"
+		if j.Kind == daemon.KindRemove {
+			action = "REMOVE: "
+		}
+		fmt.Fprintf(os.Stderr, "Request %s\n  %s  %s\n  tier:     %s\n  signer:   %s\n", j.Code, action, j.Name, j.Tier, j.Signer)
 		if j.Upstream != "" {
 			fmt.Fprintf(os.Stderr, "  upstream: %s\n", j.Upstream)
 		}
@@ -314,7 +336,7 @@ func cmdApprove(ctx context.Context, args []string) error {
 		if strings.HasPrefix(j.License, "llama") || j.License == "gemma" {
 			fmt.Fprintln(os.Stderr, "  note:     this license has conditions on use and sharing; read it before approving")
 		}
-		if j.Tier == "mirror_attested" {
+		if j.Tier == "mirror_attested" && j.Kind != daemon.KindRemove {
 			fmt.Fprintln(os.Stderr, "  note:     a witness checked these files match the upstream commit; the publisher did not sign them")
 		}
 		fmt.Fprintf(os.Stderr, "  %s\n", daemonapi.CurrentMode().Sentence())

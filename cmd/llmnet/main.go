@@ -43,6 +43,7 @@ Usage:
   llmnet request <name | model-id>   ask the daemon to install a catalog model
   llmnet request --openface-manifest m.json [--torrent m.torrent]   ask the daemon to install
   llmnet approve <job-id> | deny <job-id>
+  llmnet remove <model-id>   ask the daemon to remove an installed model
   llmnet cancel <job-id>   stop a waiting or downloading job
   llmnet jobs
   llmnet status            which security mode this is, and whether the daemon runs
@@ -94,6 +95,8 @@ func main() {
 		err = cmdApprove(ctx, os.Args[2:])
 	case "deny":
 		err = cmdDeny(ctx, os.Args[2:])
+	case "remove":
+		err = cmdRemove(ctx, os.Args[2:])
 	case "cancel":
 		err = cmdCancel(ctx, os.Args[2:])
 	case "jobs":

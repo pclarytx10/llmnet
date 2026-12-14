@@ -259,6 +259,17 @@ func (s *server) RequestInstall(ctx context.Context, r *pb.RequestInstallRequest
 	return toProto(j), nil
 }
 
+func (s *server) RequestRemove(ctx context.Context, r *pb.RequestRemoveRequest) (*pb.Job, error) {
+	j, err := s.m.SubmitRemove(r.ModelId, caller(ctx))
+	if err != nil {
+		return nil, apiError(err, codes.InvalidArgument)
+	}
+	if j.State == daemon.StatePending {
+		log.Printf("request %s to remove %s is waiting: run `%s`", j.Code, j.Name, ApproveCommand(j.ID))
+	}
+	return toProto(j), nil
+}
+
 func (s *server) GetJob(ctx context.Context, r *pb.GetJobRequest) (*pb.Job, error) {
 	s.m.Read("GetJob", r.JobId, caller(ctx))
 	j, err := s.m.Get(r.JobId)
@@ -335,6 +346,9 @@ func approvalPrompt(j daemon.Job) string {
 	case "publisher_signed":
 		tier = "signed by its publisher"
 	}
+	if j.Kind == daemon.KindRemove {
+		return fmt.Sprintf("llmnet wants to REMOVE the model %s. Check that the request code is %s.", j.Name, j.Code)
+	}
 	return fmt.Sprintf("llmnet wants to install the model %s (%s). Check that the request code is %s.", j.Name, tier, j.Code)
 }
 
@@ -365,9 +379,9 @@ func (s *server) Cancel(ctx context.Context, r *pb.CancelRequest) (*pb.Job, erro
 func apiError(err error, otherwise codes.Code) error {
 	code := otherwise
 	switch {
-	case errors.Is(err, daemon.ErrNotFound):
+	case errors.Is(err, daemon.ErrNotFound), errors.Is(err, daemon.ErrNotInstalled):
 		code = codes.NotFound
-	case errors.Is(err, daemon.ErrNotPending), errors.Is(err, daemon.ErrMismatch), errors.Is(err, daemon.ErrNotRunning), errors.Is(err, trust.ErrRefused):
+	case errors.Is(err, daemon.ErrNotPending), errors.Is(err, daemon.ErrMismatch), errors.Is(err, daemon.ErrNotRunning), errors.Is(err, daemon.ErrOtherJob), errors.Is(err, trust.ErrRefused):
 		code = codes.FailedPrecondition
 	case errors.Is(err, authz.ErrRefused):
 		code = codes.PermissionDenied
@@ -390,12 +404,14 @@ var states = map[daemon.State]pb.Job_State{
 	daemon.StateDenied:      pb.Job_STATE_DENIED,
 	daemon.StateExpired:     pb.Job_STATE_EXPIRED,
 	daemon.StateCancelled:   pb.Job_STATE_CANCELLED,
+	daemon.StateRemoving:    pb.Job_STATE_REMOVING,
+	daemon.StateRemoved:     pb.Job_STATE_REMOVED,
 }
 
 // Finished reports whether a job will not change again.
 func Finished(s pb.Job_State) bool {
 	switch s {
-	case pb.Job_STATE_INSTALLED, pb.Job_STATE_FAILED, pb.Job_STATE_DENIED, pb.Job_STATE_EXPIRED, pb.Job_STATE_CANCELLED:
+	case pb.Job_STATE_INSTALLED, pb.Job_STATE_REMOVED, pb.Job_STATE_FAILED, pb.Job_STATE_DENIED, pb.Job_STATE_EXPIRED, pb.Job_STATE_CANCELLED:
 		return true
 	}
 	return false
@@ -403,7 +419,7 @@ func Finished(s pb.Job_State) bool {
 
 func toProto(j daemon.Job) *pb.Job {
 	return &pb.Job{
-		Id: j.ID, Code: j.Code, State: states[j.State], ModelId: j.ModelID, Name: j.Name,
+		Id: j.ID, Kind: j.Kind, Code: j.Code, State: states[j.State], ModelId: j.ModelID, Name: j.Name,
 		Tier: j.Tier, Signer: j.Signer, Upstream: j.Upstream, License: j.License,
 		SizeBytes: j.SizeBytes, FileCount: int32(j.FileCount),
 		Created: timestamppb.New(j.Created), Expires: timestamppb.New(j.Expires),

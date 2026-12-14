@@ -128,8 +128,12 @@ func New() *mcp.Server {
 		Description: "Ask to install a model found with search_models, or from a signed OpenFace manifest. Downloads nothing by itself: it creates a job that the user must approve at their own terminal. Needs the llmnet daemon to be running. Returns typed fields and the next step.",
 	}, installModelTool)
 	mcp.AddTool(s, &mcp.Tool{
+		Name:        "remove_model",
+		Description: "Ask to remove an installed model. Deletes nothing by itself: it creates a job that the user must approve themselves. Follow it with install_status. Needs the llmnet daemon to be running.",
+	}, removeModelTool)
+	mcp.AddTool(s, &mcp.Tool{
 		Name:        "install_status",
-		Description: "Get the state and progress of an install job from install_model. Read-only.",
+		Description: "Get the state and progress of a job from install_model or remove_model. Read-only.",
 	}, installStatusTool)
 	return s
 }

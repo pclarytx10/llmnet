@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -42,10 +43,18 @@ const (
 	StateDenied      State = "denied"
 	StateExpired     State = "expired"
 	StateCancelled   State = "cancelled"
+	StateRemoving    State = "removing"
+	StateRemoved     State = "removed"
+)
+
+// What an approved job does. A job with no kind is an install.
+const (
+	KindInstall = ""
+	KindRemove  = "remove"
 )
 
 func (s State) active() bool {
-	return s == StatePending || s == StateDownloading || s == StateInstalling
+	return s == StatePending || s == StateDownloading || s == StateInstalling || s == StateRemoving
 }
 
 const (
@@ -78,6 +87,7 @@ type Request struct {
 // verified manifest.
 type Job struct {
 	ID        string    `json:"id"`
+	Kind      string    `json:"kind,omitempty"`
 	Code      string    `json:"code"` // short code shown when approving
 	State     State     `json:"state"`
 	ModelID   string    `json:"model_id"`
@@ -149,6 +159,9 @@ var (
 	ErrBusy       = errors.New("too many requests are already waiting for approval")
 	ErrNotRunning = errors.New("job is not waiting or downloading, so it can't be cancelled")
 
+	ErrNotInstalled = errors.New("that model is not installed")
+	ErrOtherJob     = errors.New("another request for this model is already waiting or running")
+
 	ErrPrompting = errors.New("an approval dialog is already open; answer it first")
 
 	errCancelled = errors.New("cancelled")
@@ -217,7 +230,7 @@ func (m *Manager) load() error {
 			return fmt.Errorf("damaged job file %s", p)
 		}
 		m.jobs[r.ID] = r
-		if r.State == StateDownloading || r.State == StateInstalling {
+		if r.State == StateDownloading || r.State == StateInstalling || r.State == StateRemoving {
 			m.start(r.ID)
 		}
 	}
@@ -238,12 +251,56 @@ func (m *Manager) Submit(req Request, c Caller) (Job, error) {
 		return Job{}, err
 	}
 
+	return m.add(Job{
+		ModelID: v.attested.ModelID, Name: v.attested.RepoID, Tier: v.attested.Tier,
+		Signer: "witness " + v.attested.Witness, Upstream: v.attested.Upstream,
+		License: v.attested.License, SizeBytes: v.size, FileCount: len(v.attested.Files),
+	}, req, c, func() error {
+		if _, _, err := m.opts.Store.Path(v.attested.ModelID); err == nil {
+			return store.ErrAlreadyInstalled
+		}
+		return nil
+	})
+}
+
+// SubmitRemove records a request to remove an installed model, waiting for
+// approval like an install: an agent must not be able to delete what a person
+// approved.
+func (m *Manager) SubmitRemove(modelID string, c Caller) (Job, error) {
+	_, r, err := m.opts.Store.Path(modelID)
+	if err != nil {
+		m.audit("submit_refused", nil, c, "remove: "+err.Error())
+		return Job{}, ErrNotInstalled
+	}
+	j := Job{Kind: KindRemove, ModelID: r.ModelID, Tier: r.Tier, SizeBytes: r.SizeBytes, FileCount: len(r.Files)}
+	// A receipt written by `llmnet install` wasn't checked the way a request is.
+	if plain(r.Name) {
+		j.Name = r.Name
+	}
+	if plain(r.License) {
+		j.License = r.License
+	}
+	if j.Name == "" {
+		j.Name = "model-" + r.ModelID[:12]
+	}
+	if plain(strings.ReplaceAll(r.Signer, " ", "")) {
+		j.Signer = r.Signer
+	}
+	return m.add(j, Request{}, c, func() error { return nil })
+}
+
+// add records a verified job as waiting. check is run with m.mu held, once it
+// is known that no live job already covers it.
+func (m *Manager) add(j Job, req Request, c Caller, check func() error) (Job, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	pending, own := 0, 0
 	for _, r := range m.jobs {
 		m.expire(r)
-		if r.ModelID == v.attested.ModelID && r.State.active() {
+		if r.ModelID == j.ModelID && r.State.active() {
+			if r.Kind != j.Kind {
+				return Job{}, ErrOtherJob
+			}
 			m.audit("submit_repeat", r, c, "")
 			return r.Job, nil
 		}
@@ -258,10 +315,9 @@ func (m *Manager) Submit(req Request, c Caller) (Job, error) {
 		m.audit("submit_refused", nil, c, ErrBusy.Error())
 		return Job{}, ErrBusy
 	}
-	if _, _, err := m.opts.Store.Path(v.attested.ModelID); err == nil {
-		return Job{}, store.ErrAlreadyInstalled
+	if err := check(); err != nil {
+		return Job{}, err
 	}
-
 	if err := m.underRate(c.UID); err != nil {
 		m.audit("submit_refused", nil, c, err.Error())
 		return Job{}, err
@@ -270,17 +326,14 @@ func (m *Manager) Submit(req Request, c Caller) (Job, error) {
 	var id [8]byte
 	rand.Read(id[:])
 	now := m.opts.Now().UTC().Truncate(time.Second)
-	r := &record{
-		Job: Job{
-			ID: hex.EncodeToString(id[:]), Code: newCode(), State: StatePending,
-			ModelID: v.attested.ModelID, Name: v.attested.RepoID, Tier: v.attested.Tier,
-			Signer: "witness " + v.attested.Witness, Upstream: v.attested.Upstream,
-			License: v.attested.License, SizeBytes: v.size, FileCount: len(v.attested.Files),
-			Created: now, Expires: now.Add(ApprovalTTL),
-		},
-		Submitter: c.UID, Manifest: req.Manifest, Torrent: req.Torrent,
+	j.ID, j.Code, j.State = hex.EncodeToString(id[:]), newCode(), StatePending
+	j.Created, j.Expires = now, now.Add(ApprovalTTL)
+	r := &record{Job: j, Submitter: c.UID, Manifest: req.Manifest, Torrent: req.Torrent}
+	action := "submit"
+	if j.Kind == KindRemove {
+		action = "submit_remove"
 	}
-	if err := m.audit("submit", r, c, ""); err != nil {
+	if err := m.audit(action, r, c, ""); err != nil {
 		return Job{}, err
 	}
 	if err := m.save(r); err != nil {
@@ -300,6 +353,9 @@ func (m *Manager) Approve(id, modelID string, c Caller) (Job, error) {
 			return err
 		}
 		r.State = StateDownloading
+		if r.Kind == KindRemove {
+			r.State = StateRemoving
+		}
 		return nil
 	})
 }
@@ -308,6 +364,9 @@ func (m *Manager) Approve(id, modelID string, c Caller) (Job, error) {
 func (m *Manager) approvable(r *record, modelID string) error {
 	if r.ModelID != modelID {
 		return ErrMismatch
+	}
+	if r.Kind == KindRemove {
+		return nil // policy limits what comes in, not what goes
 	}
 	// The rules may have changed since the request.
 	rules, err := m.opts.Rules()
@@ -391,7 +450,7 @@ func (m *Manager) decide(id string, c Caller, action string, change func(*record
 			}
 			if err == nil {
 				*r = next
-				if r.State == StateDownloading {
+				if r.State == StateDownloading || r.State == StateRemoving {
 					m.start(r.ID)
 				}
 				return r.Job, nil
@@ -534,6 +593,16 @@ func (m *Manager) run(ctx context.Context, id string) error {
 	m.mu.Unlock()
 	if r.State == StateCancelled {
 		return errCancelled
+	}
+	if r.Kind == KindRemove {
+		if err := m.opts.Store.Remove(r.ModelID); err != nil {
+			return fmt.Errorf("remove: %w", err)
+		}
+		m.update(id, func(r *record) {
+			r.State = StateRemoved
+			m.audit("removed", r, self(), "")
+		})
+		return nil
 	}
 
 	v, err := m.verify(r.Manifest, r.Torrent)

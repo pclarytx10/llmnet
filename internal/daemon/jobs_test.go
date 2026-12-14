@@ -673,3 +673,46 @@ func TestUnusualFileNamesAreNotRepeated(t *testing.T) {
 		t.Fatal("the audit log should keep it:", rerr, string(log))
 	}
 }
+
+func TestRemoveNeedsApproval(t *testing.T) {
+	e := newEnv(t)
+	m := e.open()
+	j := e.submit(m, e.manifest(nil))
+	if _, err := m.SubmitRemove(j.ModelID, me); !errors.Is(err, ErrNotInstalled) {
+		t.Fatal("removing what isn't there:", err)
+	}
+	if _, err := m.Approve(j.ID, j.ModelID, me); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, m, j.ID)
+
+	r, err := m.SubmitRemove(j.ModelID, me)
+	if err != nil || r.State != StatePending || r.Kind != KindRemove || r.Name != "org/model" {
+		t.Fatal(r, err)
+	}
+	if again, _ := m.SubmitRemove(j.ModelID, me); again.ID != r.ID {
+		t.Fatal("a second removal job")
+	}
+	installed := func() bool { _, _, err := e.opts.Store.Path(j.ModelID); return err == nil }
+	if _, err := m.Deny(r.ID, me); err != nil || !installed() {
+		t.Fatal("denied:", err)
+	}
+
+	r, _ = m.SubmitRemove(j.ModelID, me)
+	if !installed() {
+		t.Fatal("removed before approval")
+	}
+	if _, err := m.Approve(r.ID, r.ModelID, me); err != nil {
+		t.Fatal(err)
+	}
+	if got := wait(t, m, r.ID); got.State != StateRemoved || installed() {
+		t.Fatal(got.State, got.Error)
+	}
+	if _, err := os.Stat(filepath.Join(e.opts.Store.Root, "models", j.ModelID)); !os.IsNotExist(err) {
+		t.Fatal("files left behind:", err)
+	}
+	// And it can be installed again.
+	if again := e.submit(m, e.manifest(nil)); again.State != StatePending {
+		t.Fatal(again.State)
+	}
+}

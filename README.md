@@ -97,6 +97,7 @@ go build ./cmd/llmnet
 ./llmnet search qwen instruct        # in another terminal
 ./llmnet request Qwen/Qwen2.5-0.5B-Instruct
 ./llmnet approve <job>
+./llmnet remove <model-id>           # also waits for approval
 ```
 
 On macOS the daemon also asks about each request in a window, with Approve, Deny and Later buttons (`llmnet daemon --window=false` turns it off). In this standard setup, approval holds against an agent that can only use llmnet's MCP tools, not one that can run programs as you.

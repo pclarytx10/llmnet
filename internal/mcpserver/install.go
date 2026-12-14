@@ -33,6 +33,16 @@ type InstallModelInput struct {
 	Torrent  string `json:"torrent,omitempty" jsonschema:"with manifest: path to the model's .torrent file; strongly recommended, because with only the manifest's magnet link the download fails unless a peer sends the file list"`
 }
 
+type RemoveModelInput struct {
+	ModelID string `json:"model_id" jsonschema:"model ID from list_installed"`
+}
+
+func removeModelTool(ctx context.Context, _ *mcp.CallToolRequest, in RemoveModelInput) (*mcp.CallToolResult, JobOutput, error) {
+	return callDaemon(func(c pb.DaemonClient) (*pb.Job, error) {
+		return c.RequestRemove(ctx, &pb.RequestRemoveRequest{ModelId: in.ModelID})
+	})
+}
+
 type InstallStatusInput struct {
 	JobID string `json:"job_id" jsonschema:"job ID from install_model"`
 }
@@ -41,8 +51,9 @@ type InstallStatusInput struct {
 // manifest the daemon verified.
 type JobOutput struct {
 	JobID      string `json:"job_id"`
+	Action     string `json:"action" jsonschema:"install or remove"`
 	Code       string `json:"code" jsonschema:"short code the approval prompt shows"`
-	State      string `json:"state" jsonschema:"pending_approval, downloading, installing, installed, failed, denied, expired or cancelled"`
+	State      string `json:"state" jsonschema:"pending_approval, downloading, installing, installed, removing, removed, failed, denied, expired or cancelled"`
 	ModelID    string `json:"model_id"`
 	Name       string `json:"name"`
 	Tier       string `json:"tier"`
@@ -60,12 +71,19 @@ type JobOutput struct {
 
 func jobOutput(j *pb.Job) JobOutput {
 	out := JobOutput{
-		JobID: j.Id, Code: j.Code, State: strings.ToLower(strings.TrimPrefix(j.State.String(), "STATE_")),
+		JobID: j.Id, Action: "install", Code: j.Code, State: strings.ToLower(strings.TrimPrefix(j.State.String(), "STATE_")),
 		ModelID: j.ModelId, Name: j.Name, Tier: j.Tier, Signer: j.Signer, License: j.License,
 		SizeBytes: j.SizeBytes, FileCount: j.FileCount,
 		DoneBytes: j.DoneBytes, TotalBytes: j.TotalBytes, Error: fence(j.Error),
 	}
+	if j.Kind == "remove" {
+		out.Action = "remove"
+	}
 	switch j.State {
+	case pb.Job_STATE_REMOVING:
+		out.NextStep = "Approved. Call install_status again later."
+	case pb.Job_STATE_REMOVED:
+		out.NextStep = "The model is gone. Nothing more to do."
 	case pb.Job_STATE_PENDING_APPROVAL:
 		out.Expires = j.Expires.AsTime().Format(time.RFC3339)
 		how := fmt.Sprintf("run `%s` in their own terminal", daemonapi.ApproveCommand(j.Id))
