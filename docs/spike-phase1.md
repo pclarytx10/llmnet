@@ -153,7 +153,8 @@ It accepts only OpenFace manifests signed by its own witness keys, and takes
 web seeds and trackers from the signed manifest, not from the caller. The gRPC
 API (`proto/llmnet/daemon/v1`, standard-mode socket, peer credentials) and the
 `daemon`, `request`, `approve`, `deny`, `jobs` and `status` commands work.
-Still to do: the MCP client, the desktop notification, service files,
+The MCP server's `install_model` and `install_status`
+are clients of the same API. Still to do: the desktop notification, service files,
 higher-security mode and per-caller limits (today there is one limit of 5
 waiting requests), and a way to cancel a download once approved.
 
@@ -222,8 +223,11 @@ is no `.torrent`.
 
 ### 5. MCP tools
 
-- [ ] `install_model` (returns a job ID; the approval happens outside),
-      `install_status`, `remove_model`, plus the search tools above.
+- [x] `install_model` (returns a job ID; the approval happens outside) and
+      `install_status`, as daemon clients. Until search exists,
+      `install_model` takes the path of a signed manifest and optionally its
+      `.torrent`, not a model ID. No `dry_run` yet.
+- [ ] `remove_model`, plus the search tools above.
 - [ ] `get_model_path` adds suggested settings for llama.cpp, vLLM and
       Ollama.
 - [ ] Contract tests: every tool's output schema, no free text, tier on

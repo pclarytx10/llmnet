@@ -40,7 +40,7 @@ Coding agents increasingly set up their own tools, and a local model is one of t
 
 ### Status of these features
 
-Phase 0 built the verification, OpenFace interop, fetching, quarantine and read-only store, and read-only MCP tools (`verify_model`, `list_installed`, `get_model_path`, `check_network`). The approval prompt, policy file, search, `check_fit`, `install_model` and the audit log are Phase 1 work: see [docs/spike-phase1.md](docs/spike-phase1.md).
+Phase 0 built the verification, OpenFace interop, fetching, quarantine and read-only store, and read-only MCP tools (`verify_model`, `list_installed`, `get_model_path`, `check_network`). Phase 1 has added a daemon, terminal approval, `install_model`, `install_status` and an audit log; the desktop prompt, policy file, search and `check_fit` are still to come: see [docs/spike-phase1.md](docs/spike-phase1.md).
 
 ## Goals
 
@@ -87,9 +87,9 @@ Coding agent ──► MCP server ──► llmnet core (Go)
 
 ## Status
 
-Phase 0 spike done (Gate A passed with a demo publisher key). The Go core computes model IDs; verifies OpenSSF Model Signing bundles, key-based and keyless (Sigstore); verifies OpenFace witness attestations; fetches from BitTorrent swarms and web seeds into quarantine; and installs into a read-only store after re-checking every file. Its MCP server offers read-only tools. See [docs/spike.md](docs/spike.md).
+Phase 0 spike done (Gate A passed with a demo publisher key). The Go core computes model IDs; verifies OpenSSF Model Signing bundles, key-based and keyless (Sigstore); verifies OpenFace witness attestations; fetches from BitTorrent swarms and web seeds into quarantine; and installs into a read-only store after re-checking every file. See [docs/spike.md](docs/spike.md).
 
-Phase 1, the agent MVP, is in planning: see [docs/spike-phase1.md](docs/spike-phase1.md).
+Phase 1, the agent MVP, is under way: a daemon installs models a person has approved, and the MCP server can request installs but not approve them. See [docs/spike-phase1.md](docs/spike-phase1.md).
 
 ```bash
 go build ./cmd/llmnet && ./llmnet modelid path/to/model

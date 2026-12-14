@@ -416,6 +416,8 @@ A *model ID* is the SHA-256 of a model's canonical file list (see Model manifest
 | `remove_model` | model ID | Confirmation | Deletes after the user confirms |
 | `check_network` | optional host list | Per host: `ok`, `block_page`, `tls_intercepted`, `dns_blocked` or `unreachable`, with advice for the user | None |
 
+Until search exists, `install_model` takes the path of a signed manifest, and optionally its `.torrent`, instead of a model ID.
+
 ### Agent-safety rules
 
 1. **No free text from publishers goes into tool results.** Model cards are summarized into fixed fields such as license, intended use and languages, and stay readable only through the human UI. A `card_url` field lets a person open it.

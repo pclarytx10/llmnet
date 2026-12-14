@@ -1,9 +1,8 @@
 // Package mcpserver exposes llmnet to coding agents over MCP (stdio).
 //
-// Phase 0 ships the read-only verification tools. search_models,
-// install_model and the rest arrive in Phase 1 with the install pipeline
-// and the human approval prompt; install_model will never complete without
-// a person's approval outside the agent's reach.
+// The verification tools are read-only. install_model and install_status are
+// clients of the daemon: nothing installs without a person's approval outside
+// the agent's reach. search_models and the rest are still to come.
 package mcpserver
 
 import (
@@ -90,7 +89,7 @@ type VerifyOutput struct {
 	Files    int    `json:"files"`
 }
 
-// New builds the MCP server with the Phase 0 tools.
+// New builds the MCP server.
 func New() *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "llmnet", Version: Version}, nil)
 	mcp.AddTool(s, &mcp.Tool{
@@ -117,6 +116,14 @@ func New() *mcp.Server {
 		Name:        "check_network",
 		Description: "Check whether the network is blocking or intercepting the hosts llmnet depends on (catalogs, web seeds, Sigstore). Read-only. Reports a status per host (ok, block_page, tls_intercepted, dns_blocked, unreachable) and advice to pass on to the user. Block page content is never returned.",
 	}, checkNetworkTool)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "install_model",
+		Description: "Ask to install a model from its signed OpenFace manifest. Downloads nothing by itself: it creates a job that the user must approve at their own terminal. Needs the llmnet daemon to be running. Returns typed fields and the next step.",
+	}, installModelTool)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "install_status",
+		Description: "Get the state and progress of an install job from install_model. Read-only.",
+	}, installStatusTool)
 	return s
 }
 
@@ -263,9 +270,6 @@ func VerifyOpenFace(dir, manifestPath string, trusted []openface.Witness) (OpenF
 	}
 	return out, nil
 }
-
-// Installing is deliberately not an MCP tool yet: it needs an approval
-// prompt the agent can't answer, which arrives with the Phase 1 daemon.
 
 type InstalledModel struct {
 	ModelID   string `json:"model_id"`
