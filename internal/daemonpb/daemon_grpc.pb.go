@@ -28,6 +28,8 @@ const (
 	Daemon_RequestRemove_FullMethodName  = "/llmnet.daemon.v1.Daemon/RequestRemove"
 	Daemon_Upload_FullMethodName         = "/llmnet.daemon.v1.Daemon/Upload"
 	Daemon_GetJob_FullMethodName         = "/llmnet.daemon.v1.Daemon/GetJob"
+	Daemon_ListModels_FullMethodName     = "/llmnet.daemon.v1.Daemon/ListModels"
+	Daemon_GetModel_FullMethodName       = "/llmnet.daemon.v1.Daemon/GetModel"
 	Daemon_ListJobs_FullMethodName       = "/llmnet.daemon.v1.Daemon/ListJobs"
 	Daemon_InstallStatus_FullMethodName  = "/llmnet.daemon.v1.Daemon/InstallStatus"
 	Daemon_Approve_FullMethodName        = "/llmnet.daemon.v1.Daemon/Approve"
@@ -47,6 +49,10 @@ type DaemonClient interface {
 	// Upload sends the files of an approved local install.
 	Upload(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[UploadRequest, Job], error)
 	GetJob(ctx context.Context, in *GetJobRequest, opts ...grpc.CallOption) (*Job, error)
+	// ListModels and GetModel are what is installed. Clients check the files
+	// themselves.
+	ListModels(ctx context.Context, in *ListModelsRequest, opts ...grpc.CallOption) (*ListModelsResponse, error)
+	GetModel(ctx context.Context, in *GetModelRequest, opts ...grpc.CallOption) (*Model, error)
 	ListJobs(ctx context.Context, in *ListJobsRequest, opts ...grpc.CallOption) (*ListJobsResponse, error)
 	// InstallStatus sends the job now and on each change, and ends once the job
 	// is finished.
@@ -102,6 +108,26 @@ func (c *daemonClient) GetJob(ctx context.Context, in *GetJobRequest, opts ...gr
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Job)
 	err := c.cc.Invoke(ctx, Daemon_GetJob_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonClient) ListModels(ctx context.Context, in *ListModelsRequest, opts ...grpc.CallOption) (*ListModelsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListModelsResponse)
+	err := c.cc.Invoke(ctx, Daemon_ListModels_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonClient) GetModel(ctx context.Context, in *GetModelRequest, opts ...grpc.CallOption) (*Model, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Model)
+	err := c.cc.Invoke(ctx, Daemon_GetModel_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -179,6 +205,10 @@ type DaemonServer interface {
 	// Upload sends the files of an approved local install.
 	Upload(grpc.ClientStreamingServer[UploadRequest, Job]) error
 	GetJob(context.Context, *GetJobRequest) (*Job, error)
+	// ListModels and GetModel are what is installed. Clients check the files
+	// themselves.
+	ListModels(context.Context, *ListModelsRequest) (*ListModelsResponse, error)
+	GetModel(context.Context, *GetModelRequest) (*Model, error)
 	ListJobs(context.Context, *ListJobsRequest) (*ListJobsResponse, error)
 	// InstallStatus sends the job now and on each change, and ends once the job
 	// is finished.
@@ -208,6 +238,12 @@ func (UnimplementedDaemonServer) Upload(grpc.ClientStreamingServer[UploadRequest
 }
 func (UnimplementedDaemonServer) GetJob(context.Context, *GetJobRequest) (*Job, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetJob not implemented")
+}
+func (UnimplementedDaemonServer) ListModels(context.Context, *ListModelsRequest) (*ListModelsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListModels not implemented")
+}
+func (UnimplementedDaemonServer) GetModel(context.Context, *GetModelRequest) (*Model, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetModel not implemented")
 }
 func (UnimplementedDaemonServer) ListJobs(context.Context, *ListJobsRequest) (*ListJobsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListJobs not implemented")
@@ -302,6 +338,42 @@ func _Daemon_GetJob_Handler(srv interface{}, ctx context.Context, dec func(inter
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(DaemonServer).GetJob(ctx, req.(*GetJobRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Daemon_ListModels_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListModelsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServer).ListModels(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Daemon_ListModels_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServer).ListModels(ctx, req.(*ListModelsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Daemon_GetModel_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetModelRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServer).GetModel(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Daemon_GetModel_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServer).GetModel(ctx, req.(*GetModelRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -407,6 +479,14 @@ var Daemon_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetJob",
 			Handler:    _Daemon_GetJob_Handler,
+		},
+		{
+			MethodName: "ListModels",
+			Handler:    _Daemon_ListModels_Handler,
+		},
+		{
+			MethodName: "GetModel",
+			Handler:    _Daemon_GetModel_Handler,
 		},
 		{
 			MethodName: "ListJobs",

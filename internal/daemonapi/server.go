@@ -5,6 +5,7 @@ package daemonapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -291,6 +292,34 @@ func (s *server) Upload(stream grpc.ClientStreamingServer[pb.UploadRequest, pb.J
 		return apiError(err, codes.InvalidArgument)
 	}
 	return stream.SendAndClose(toProto(j))
+}
+
+func (s *server) ListModels(ctx context.Context, _ *pb.ListModelsRequest) (*pb.ListModelsResponse, error) {
+	list, err := s.m.Models(caller(ctx))
+	if err != nil {
+		return nil, status.Error(codes.Internal, "the store can't be read")
+	}
+	out := &pb.ListModelsResponse{}
+	for _, r := range list {
+		b, err := json.Marshal(r)
+		if err != nil {
+			return nil, status.Error(codes.Internal, err.Error())
+		}
+		out.Receipts = append(out.Receipts, b)
+	}
+	return out, nil
+}
+
+func (s *server) GetModel(ctx context.Context, r *pb.GetModelRequest) (*pb.Model, error) {
+	dir, receipt, err := s.m.Model(r.ModelId, caller(ctx))
+	if err != nil {
+		return nil, status.Error(codes.NotFound, err.Error())
+	}
+	b, err := json.Marshal(receipt)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	return &pb.Model{Path: dir, Receipt: b}, nil
 }
 
 func (s *server) GetJob(ctx context.Context, r *pb.GetJobRequest) (*pb.Job, error) {
