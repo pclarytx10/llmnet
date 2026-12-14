@@ -114,7 +114,11 @@ type Options struct {
 	// request, approval and download, so changes apply without a restart.
 	Rules func() (*trust.Rules, error)
 	Fetch Fetcher // default: the BitTorrent back end
-	Now   func() time.Time
+	// Ask, if set, puts a waiting job to the person at the desktop. It must
+	// return when ctx ends. Its answer approves a job, so leave it nil unless
+	// only a person can give it.
+	Ask func(ctx context.Context, j Job) (Answer, error)
+	Now func() time.Time
 }
 
 // Manager owns the install jobs.
@@ -125,6 +129,8 @@ type Manager struct {
 	wg     sync.WaitGroup
 	slot   chan struct{} // one download at a time
 	prompt sync.Mutex    // one approval dialog at a time
+
+	asks chan string // waiting jobs to ask about
 
 	mu      sync.Mutex
 	jobs    map[string]*record
@@ -171,11 +177,14 @@ func Open(o Options) (*Manager, error) {
 			return &trust.Rules{Witnesses: witnesses, Licenses: []string{"*"}, MinTier: "mirror_attested"}, nil
 		}
 	}
-	m := &Manager{opts: o, slot: make(chan struct{}, 1), jobs: map[string]*record{}, cancels: map[string]context.CancelFunc{}}
+	m := &Manager{opts: o, slot: make(chan struct{}, 1), asks: make(chan string, 64), jobs: map[string]*record{}, cancels: map[string]context.CancelFunc{}}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	if err := m.load(); err != nil {
 		return nil, err
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.startAsking()
 	return m, nil
 }
 
@@ -259,6 +268,7 @@ func (m *Manager) Submit(req Request, c Caller) (Job, error) {
 		return Job{}, err
 	}
 	m.jobs[r.ID] = r
+	m.queue(r.ID)
 	return r.Job, nil
 }
 

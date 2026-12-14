@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -27,11 +28,13 @@ import (
 	"github.com/pclarytx10/llmnet/internal/openface"
 	"github.com/pclarytx10/llmnet/internal/store"
 	"github.com/pclarytx10/llmnet/internal/trust"
+	"github.com/pclarytx10/llmnet/internal/window"
 )
 
 func cmdDaemon(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("daemon", flag.ExitOnError)
 	system := fs.Bool("system", false, "higher-security mode: run as the llmnet user (see llmnet setup --system)")
+	ask := fs.Bool("window", window.Supported, "standard mode on macOS: ask about each request in a window")
 	fs.Parse(args)
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM) // how systemd and launchd stop it
 	defer stop()
@@ -67,7 +70,24 @@ func cmdDaemon(ctx context.Context, args []string) error {
 	if _, err := rules(); err != nil {
 		return err // better said at start than at the first request
 	}
-	return serve(ctx, socket, daemon.Options{StateDir: filepath.Join(s.Root, "daemon"), Store: s, Rules: rules})
+	o := daemon.Options{StateDir: filepath.Join(s.Root, "daemon"), Store: s, Rules: rules}
+	// Never in higher-security mode, where a click must not be enough.
+	if *ask && window.Supported && !*system {
+		o.Ask = func(ctx context.Context, j daemon.Job) (daemon.Answer, error) {
+			a, err := window.Ask(ctx, j)
+			switch {
+			case ctx.Err() != nil:
+			case err != nil:
+				log.Printf("request %s: can't show the window: %v", j.Code, err)
+			case a == daemon.AnswerApprove:
+				log.Printf("request %s: Approve pressed in the window", j.Code)
+			case a == daemon.AnswerDeny:
+				log.Printf("request %s: Deny pressed in the window", j.Code)
+			}
+			return a, err
+		}
+	}
+	return serve(ctx, socket, o)
 }
 
 // withDaemon runs f with a client, and turns gRPC errors into plain ones.

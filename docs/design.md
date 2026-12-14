@@ -585,5 +585,5 @@ Coding agents speed up the parts that are mostly writing code: the MCP tools, CL
 - [ ] **Legal review** of seeder liability, export controls and EU AI Act distributor duties.
 - [ ] **Post-quantum publisher signatures.** OMS and Sigstore don't offer ML-DSA yet. Track Sigstore's post-quantum work, and decide whether to add an optional ML-DSA co-signature in the metadata attestation before then.
 - [ ] **Reliance on public Sigstore.** Keyless signing depends on Fulcio and Rekor, which the Linux Foundation runs. Decide whether llmnet logs should mirror or witness Rekor checkpoints.
-- [ ] **Who runs the first llmnet witness?** The mirror-attested tier needs at least one witness at MVP, and two independent ones by Phase 2.
+- [ ] **Who runs the first llmnet witness?** Decided 2026-12-14 for the MVP: none; it relies on OpenFace's witnesses. Still open: who runs the two independent ones needed by Phase 2.
 - [ ] **Signals for backdoored or poisoned models.** Is there anything practical beyond provenance? Track research on weight scanning and behavioural evals.

@@ -155,8 +155,9 @@ API (`proto/llmnet/daemon/v1`, standard-mode socket, peer credentials) and the
 `daemon`, `request`, `approve`, `deny`, `jobs` and `status` commands work.
 The MCP server's `search_models`, `install_model` and `install_status` use the
 same pieces. `cancel`, service files, `llmnet setup` and higher-security mode
-followed, then the macOS Authorization Services prompt. Still to do: the
-desktop notification and polkit prompts, migration between modes, and
+followed, then the macOS Authorization Services prompt and the macOS
+standard-mode notification and window. Still to do: the standard-mode
+notification on Linux, the polkit prompt, migration between modes, and
 per-caller limits (today there is one limit of 5 waiting requests and one open
 dialog).
 
@@ -179,8 +180,12 @@ Later the same day, on the code with search, policy and the parser sandbox:
 - **Standard-mode services:** the systemd user unit started; the macOS launch
   agent also restarted after a kill. It had no log file, since fixed.
 - **MCP:** `search_models`, `install_model` by name and model ID and
-  `install_status` against the live catalog. No install has been run to
-  completion through MCP.
+  `install_status` against the live catalog.
+- **End to end through MCP** (Linux sandbox, after the macOS prompt was
+  merged): a scripted MCP client searched, requested Qwen2.5-0.5B, was
+  approved on a terminal outside MCP and read the installed path, in standard
+  and higher-security mode. In higher security an ordinary user's approval was
+  refused and root's accepted. A real coding agent has not yet been tried.
 
 - [ ] Long-running service: job queue for installs, state directory, the
       store, seeding, and the gRPC API (D6). Built: all but seeding.
@@ -214,7 +219,13 @@ Later the same day, on the code with search, policy and the parser sandbox:
       and request code. The other details stay in the terminal. Run
       against the real dialog on macOS 27 (2026-12-13): approving installed
       Qwen2.5-0.5B, and Cancel on a second request left it waiting. SSH
-      sessions are untested and fall back to `sudo`.
+      sessions are untested and fall back to `sudo`. In standard mode on macOS
+      the daemon notifies and opens a details window (`osascript`) with
+      Approve, Deny and Later, one request at a time; Later is the default, so
+      a stray Return approves nothing. Approve and Deny were run for real on
+      macOS 27 from a daemon started in a terminal, not yet as a launch agent.
+      The notification shows as coming from Script Editor. Linux has no window
+      yet.
 - [x] Approvals expire, are bound to one model ID and one job, and are
       logged.
 - [ ] Policy file. Built: minimum tier, size limit and license allowlist in
@@ -290,11 +301,13 @@ Later the same day, on the code with search, policy and the parser sandbox:
 
 ### 8. Witness
 
-- [ ] The mirror-attested tier needs at least one witness at the MVP.
-      Either rely on OpenFace's witnesses (already verifiable) or run an
-      llmnet witness that checks a Hugging Face `repo@commit` and signs an
-      OMS bundle plus a metadata attestation. Decide who runs it (open
-      question in the design).
+- [x] The mirror-attested tier needs at least one witness at the MVP.
+      Decided 2026-12-14: rely on OpenFace's witnesses, which the client
+      already verifies, and run no llmnet witness for the MVP. That avoids
+      hosting one and keeping its key. The cost is that the tier depends on
+      one outside project: if its keys are compromised or its catalog
+      stops, mirror-attested installs have no other witness. An llmnet
+      witness is left to Phase 2, which needs two independent ones.
 
 ### 9. Releases
 

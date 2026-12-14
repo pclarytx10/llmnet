@@ -65,7 +65,7 @@ Full design: [docs/design.md](docs/design.md), covering the threat model, manife
 | Signing | [OpenSSF Model Signing](https://github.com/sigstore/model-transparency) bundles (Sigstore keyless or key-based), plus a signed in-toto attestation for license, provenance and transport hints |
 | Crypto | TLS 1.3 with X25519 + ML-KEM-768 key exchange wherever llmnet controls the link. Integrity never depends on the link |
 | Anonymity | Three modes: standard, private download, and full onion (seeders also hidden). Tor runs through Arti |
-| Registry | Sigstore Rekor for keyless signatures, plus an append-only llmnet log with witnesses for everything else. No blockchain |
+| Registry | Sigstore Rekor for keyless signatures, plus an append-only llmnet log with witnesses for everything else. |
 | Trust | Three tiers: publisher-signed, mirror-attested (a trusted witness checked the files against an upstream commit) and unverified. Signed trust lists and block lists that each user subscribes to set which signers count |
 | Agents | Local-only MCP server that returns typed data and never raw model cards. Installs need a human's approval |
 | Safety | Downloads go to quarantine, are hash- and signature-checked, run through sandboxed format parsers, and then become read-only |
@@ -99,6 +99,8 @@ go build ./cmd/llmnet
 ./llmnet approve <job>
 ```
 
+On macOS the daemon also asks about each request in a window, with Approve, Deny and Later buttons (`llmnet daemon --window=false` turns it off). In this standard setup, approval holds against an agent that can only use llmnet's MCP tools, not one that can run programs as you.
+
 What the daemon may install is set by `~/.config/llmnet/policy.toml` (`min_tier`, `max_size_gb`, `licenses`); `llmnet trust` shows what is in force. By default it allows permissive licenses such as Apache 2.0 and MIT, plus the Llama and Gemma licenses. `llmnet setup` writes a service file, and `llmnet setup --system` prints a script for a higher-security setup in which approving needs `sudo`, or on macOS your password or Touch ID in a system dialog.
 
 ## Roadmap
@@ -106,7 +108,7 @@ What the daemon may install is set by `~/.config/llmnet/policy.toml` (`min_tier`
 | Phase | Scope | Gate | What takes longest |
 | --- | --- | --- | --- |
 | **0 · Spike** (done) | Interoperate with OpenFace swarms, verify OMS signatures in Go, and build the skeleton of the core and MCP server | A signed model installs from an OpenFace swarm | Getting sigstore-go to verify real OMS bundles, and joining an OpenFace swarm |
-| **1 · Agent MVP** (planning) | MCP server, install pipeline, BitTorrent v2 and web seeds, a static default trust list, and the mirror-attested tier | External security review | Sandboxing and approval prompts across platforms, testing against real multi-GB swarms, and waiting for the external reviewer |
+| **1 · Agent MVP** (in progress) | MCP server, install pipeline, BitTorrent v2 and web seeds, a static default trust list, and the mirror-attested tier | External security review | Sandboxing and approval prompts across platforms, testing against real multi-GB swarms, and waiting for the external reviewer |
 | **2 · Trust** | llmnet log and witnesses, trust and block lists, Rekor checks, and publisher tools | Two independent log operators | Running logs, witnesses and gossip, and finding a second log operator |
 | **3 · Native** | The Rust sidecar (iroh), chunk dedupe, Tor modes and an external audit | 1.0 release | Integrating iroh and Arti, the sidecar contract, and testing over Tor |
 

@@ -17,6 +17,8 @@ import (
 	"github.com/pclarytx10/llmnet/internal/catalog"
 	"github.com/pclarytx10/llmnet/internal/daemonapi"
 	pb "github.com/pclarytx10/llmnet/internal/daemonpb"
+	"github.com/pclarytx10/llmnet/internal/store"
+	"github.com/pclarytx10/llmnet/internal/window"
 )
 
 // The daemon's Approve and Deny are never tools here: the agent asks, and a
@@ -66,7 +68,11 @@ func jobOutput(j *pb.Job) JobOutput {
 	switch j.State {
 	case pb.Job_STATE_PENDING_APPROVAL:
 		out.Expires = j.Expires.AsTime().Format(time.RFC3339)
-		out.NextStep = fmt.Sprintf("A person has to approve this. Ask the user to run `%s` in their own terminal and check it shows code %s. Don't run it yourself. Then call install_status.", daemonapi.ApproveCommand(j.Id), j.Code)
+		how := fmt.Sprintf("run `%s` in their own terminal", daemonapi.ApproveCommand(j.Id))
+		if window.Supported && !store.SystemInstalled() {
+			how = "approve it in the llmnet window on their screen, or, if there is none, " + how
+		}
+		out.NextStep = fmt.Sprintf("A person has to approve this. Ask the user to %s, and to check it shows code %s. Don't answer it or run it yourself. Then call install_status.", how, j.Code)
 	case pb.Job_STATE_DOWNLOADING, pb.Job_STATE_INSTALLING:
 		out.NextStep = "Approved. Call install_status again later."
 	case pb.Job_STATE_INSTALLED:

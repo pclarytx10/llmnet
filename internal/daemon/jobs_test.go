@@ -531,3 +531,66 @@ func TestApproveAsking(t *testing.T) {
 		t.Fatal(got.State, got.Error)
 	}
 }
+
+func TestAsking(t *testing.T) {
+	e := newEnv(t)
+	answers := make(chan Answer)
+	asked := make(chan Job, 8)
+	withdrawn := make(chan struct{}, 8)
+	e.opts.Ask = func(ctx context.Context, j Job) (Answer, error) {
+		asked <- j
+		select {
+		case a := <-answers:
+			return a, nil
+		case <-ctx.Done():
+			withdrawn <- struct{}{}
+			return AnswerApprove, ctx.Err() // a late answer counts for nothing
+		}
+	}
+	m := e.open()
+	defer func() { m.Close() }()
+
+	j := e.submit(m, e.manifest(nil))
+	if got := <-asked; got.ID != j.ID || got.Code != j.Code {
+		t.Fatal(got)
+	}
+	answers <- AnswerDeny
+	if got := wait(t, m, j.ID); got.State != StateDenied || e.fetches.Load() != 0 {
+		t.Fatal(got.State)
+	}
+
+	// Cancelling takes the question away.
+	j = e.submit(m, e.manifest(nil))
+	<-asked
+	if _, err := m.Cancel(j.ID, me); err != nil {
+		t.Fatal(err)
+	}
+	<-withdrawn
+	if got, _ := m.Get(j.ID); got.State != StateCancelled || e.fetches.Load() != 0 {
+		t.Fatal(got.State)
+	}
+
+	// "Later" leaves it waiting, and asking again doesn't bring it back.
+	j = e.submit(m, e.manifest(nil))
+	<-asked
+	answers <- AnswerLater
+	if e.submit(m, e.manifest(nil)).ID != j.ID {
+		t.Fatal("new job")
+	}
+	select {
+	case <-asked:
+		t.Fatal("asked twice")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	// A restart does, and Approve installs.
+	m.Close()
+	m = e.open()
+	if got := <-asked; got.ID != j.ID {
+		t.Fatal(got)
+	}
+	answers <- AnswerApprove
+	if got := wait(t, m, j.ID); got.State != StateInstalled {
+		t.Fatal(got.State, got.Error)
+	}
+}
