@@ -330,9 +330,11 @@ Later the same day, on the code with search, policy and the parser sandbox:
       - With `allow_unconfirmed_upstream = true` and no answer from Hugging
         Face, the witness is trusted alone.
       - A compromised publisher account on Hugging Face passes both checks.
-- [ ] Run a full daemon install with the upstream check. So far the check
-      alone has been run against huggingface.co (20 catalog models,
-      2026-12-14), and the daemon's handling is unit-tested with a stub.
+- [x] Run a full daemon install with the upstream check. Done 2026-12-14 in
+      the Linux sandbox, standard mode: Qwen2.5-0.5B was requested, shown as
+      confirmed by Hugging Face, approved at a terminal and installed. With
+      Hugging Face unreachable from the daemon, the request was refused. A
+      mismatch has only been unit-tested.
 - [ ] Phase 2: require two independent operators, not two keys.
 
 ### 9. Releases
