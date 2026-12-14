@@ -72,20 +72,36 @@ func cmdRequest(ctx context.Context, args []string) error {
 	manifest := fs.String("openface-manifest", "", "OpenFace manifest JSON")
 	torrent := fs.String("torrent", "", "the model's .torrent file (default: the manifest's magnet link)")
 	fs.Parse(args)
-	if fs.NArg() != 0 || *manifest == "" {
-		return fmt.Errorf("usage: llmnet request --openface-manifest m.json [--torrent m.torrent]")
+	byName := fs.NArg() == 1 && *manifest == "" && *torrent == ""
+	if !byName && (fs.NArg() != 0 || *manifest == "") {
+		return fmt.Errorf("usage: llmnet request <name | model-id>, or request --openface-manifest m.json [--torrent m.torrent]")
 	}
 	req := &pb.RequestInstallRequest{}
 	var err error
-	if req.Manifest, err = os.ReadFile(*manifest); err != nil {
-		return err
-	}
-	if *torrent != "" {
-		if req.Torrent, err = os.ReadFile(*torrent); err != nil {
+	if byName {
+		c, err := openCatalog()
+		if err != nil {
+			return err
+		}
+		var warnings []string
+		req.Manifest, req.Torrent, warnings, err = c.Prepare(ctx, fs.Arg(0))
+		for _, w := range warnings {
+			fmt.Fprintln(os.Stderr, "warning:", w)
+		}
+		if err != nil {
 			return err
 		}
 	} else {
-		warnMagnetOnly(ctx, req.Manifest)
+		if req.Manifest, err = os.ReadFile(*manifest); err != nil {
+			return err
+		}
+		if *torrent != "" {
+			if req.Torrent, err = os.ReadFile(*torrent); err != nil {
+				return err
+			}
+		} else {
+			warnMagnetOnly(ctx, req.Manifest)
+		}
 	}
 	return withDaemon(func(c pb.DaemonClient) error {
 		j, err := c.RequestInstall(ctx, req)

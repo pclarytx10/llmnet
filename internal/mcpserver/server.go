@@ -2,7 +2,7 @@
 //
 // The verification tools are read-only. install_model and install_status are
 // clients of the daemon: nothing installs without a person's approval outside
-// the agent's reach. search_models and the rest are still to come.
+// the agent's reach. search_models reads the catalog locally.
 package mcpserver
 
 import (
@@ -117,8 +117,12 @@ func New() *mcp.Server {
 		Description: "Check whether the network is blocking or intercepting the hosts llmnet depends on (catalogs, web seeds, Sigstore). Read-only. Reports a status per host (ok, block_page, tls_intercepted, dns_blocked, unreachable) and advice to pass on to the user. Block page content is never returned.",
 	}, checkNetworkTool)
 	mcp.AddTool(s, &mcp.Tool{
+		Name:        "search_models",
+		Description: "Search the model catalog on this machine; the query never leaves it. By default returns only installable models with a trusted witness signature. Returns fixed fields only, never model cards.",
+	}, searchTool)
+	mcp.AddTool(s, &mcp.Tool{
 		Name:        "install_model",
-		Description: "Ask to install a model from its signed OpenFace manifest. Downloads nothing by itself: it creates a job that the user must approve at their own terminal. Needs the llmnet daemon to be running. Returns typed fields and the next step.",
+		Description: "Ask to install a model found with search_models, or from a signed OpenFace manifest. Downloads nothing by itself: it creates a job that the user must approve at their own terminal. Needs the llmnet daemon to be running. Returns typed fields and the next step.",
 	}, installModelTool)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "install_status",

@@ -72,7 +72,7 @@ func TestInstallTools(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	slices.Sort(names)
-	want := []string{"check_network", "get_model_path", "install_model", "install_status", "list_installed", "model_id", "verify_model", "verify_openface_model"}
+	want := []string{"check_network", "get_model_path", "install_model", "install_status", "list_installed", "model_id", "search_models", "verify_model", "verify_openface_model"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("tools = %v", names)
 	}

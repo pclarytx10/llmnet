@@ -35,6 +35,8 @@ Usage:
   llmnet install (--openface-manifest m.json | --bundle model.sig (--key key.pub | --identity ID --issuer URL)) [--yes] <quarantine-dir>
   llmnet attest (--openface-manifest m.json | --bundle model.sig (--key key.pub | --identity ID --issuer URL))
   llmnet daemon        run the daemon (standard mode)
+  llmnet search [--format gguf] [--max-gb N] [--license ID] [--all] [words...]   search the catalog
+  llmnet request <name | model-id>   ask the daemon to install a catalog model
   llmnet request --openface-manifest m.json [--torrent m.torrent]   ask the daemon to install
   llmnet approve <job-id> | deny <job-id>
   llmnet cancel <job-id>   stop a waiting or downloading job
@@ -70,6 +72,8 @@ func main() {
 		err = cmdAttest(os.Args[2:])
 	case "daemon":
 		err = cmdDaemon(ctx)
+	case "search":
+		err = cmdSearch(ctx, os.Args[2:])
 	case "request":
 		err = cmdRequest(ctx, os.Args[2:])
 	case "approve":
