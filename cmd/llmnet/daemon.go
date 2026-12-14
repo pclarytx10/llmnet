@@ -186,8 +186,11 @@ func cmdStatus(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("status", flag.ExitOnError)
 	wait := fs.Bool("wait", false, "follow the job until it finishes")
 	fs.Parse(args)
+	if fs.NArg() == 0 && !*wait {
+		return printStatus(ctx)
+	}
 	if fs.NArg() != 1 {
-		return fmt.Errorf("usage: llmnet status [--wait] <job-id>")
+		return fmt.Errorf("usage: llmnet status, or llmnet status [--wait] <job-id>")
 	}
 	req := &pb.GetJobRequest{JobId: fs.Arg(0)}
 	return withDaemon(func(c pb.DaemonClient) error {
@@ -227,6 +230,40 @@ func cmdStatus(ctx context.Context, args []string) error {
 		}
 		return nil
 	})
+}
+
+// printStatus says which security mode this is and whether the daemon answers.
+func printStatus(ctx context.Context) error {
+	socket, err := daemonapi.DefaultSocket()
+	if err != nil {
+		return err
+	}
+	out := struct {
+		daemonapi.Mode
+		Daemon  string `json:"daemon"` // running or not_running
+		Socket  string `json:"socket"`
+		Waiting int    `json:"waiting_for_approval"`
+	}{Mode: daemonapi.CurrentMode(), Daemon: "not_running", Socket: socket}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	c, closeClient, err := daemonapi.Dial(socket, daemonapi.ClientCLI)
+	if err != nil {
+		return err
+	}
+	defer closeClient()
+	switch r, err := c.ListJobs(ctx, &pb.ListJobsRequest{}); status.Code(err) {
+	case codes.OK:
+		out.Daemon = "running"
+		for _, j := range r.Jobs {
+			if j.State == pb.Job_STATE_PENDING_APPROVAL {
+				out.Waiting++
+			}
+		}
+	case codes.Unavailable:
+	default:
+		return fmt.Errorf("daemon: %s", status.Convert(err).Message())
+	}
+	return printJSON(out)
 }
 
 // warnMagnetOnly says what a request with no .torrent depends on. The daemon
@@ -280,6 +317,7 @@ func cmdApprove(ctx context.Context, args []string) error {
 		if j.Tier == "mirror_attested" {
 			fmt.Fprintln(os.Stderr, "  note:     a witness checked these files match the upstream commit; the publisher did not sign them")
 		}
+		fmt.Fprintf(os.Stderr, "  %s\n", daemonapi.CurrentMode().Sentence())
 		req := &pb.ApproveRequest{JobId: j.Id, ModelId: j.ModelId}
 		if dialog {
 			form, free, err := authz.New()

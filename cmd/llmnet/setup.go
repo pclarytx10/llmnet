@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/pclarytx10/llmnet/internal/daemonapi"
 	"github.com/pclarytx10/llmnet/internal/service"
 )
 
@@ -60,5 +61,6 @@ func cmdSetup(args []string) error {
 		return err
 	}
 	fmt.Printf("wrote %s\nTo start the daemon now and at login:\n  %s\n", path, enable)
+	fmt.Printf("\n%s\nFor the stronger setup, see `llmnet setup --system`.\n", daemonapi.CurrentMode().Sentence())
 	return nil
 }
