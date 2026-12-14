@@ -2,6 +2,8 @@
 
 Status: draft · December 2026
 
+This describes the whole design, including parts that are not built. For what exists today see the [Phase 1 plan](spike-phase1.md): among the things not built are polkit approval, subscribed trust and block lists, llmnet's log, seeding, automatic installs, `dry_run` and live peer counts.
+
 ## Summary
 
 This is an open-source peer-to-peer network that distributes open-weight LLMs. It uses BitTorrent swarms and HTTPS web seeds. Signed transparency logs record who published what: Sigstore's Rekor today, and llmnet's own log from Phase 2. The MVP's mirror-attested models are in neither. An MCP server lets coding agents search for, verify and (with a person's approval) install models. A native transport, chunk dedupe, Tor anonymity and Nostr gossip come later, and are described in the [appendix](#appendix-later-work).
@@ -168,7 +170,7 @@ llmnet doesn't depend on any single transport. The core asks a back end for file
 ### BitTorrent v2 back end
 
 - Built on anacrolix/torrent: hybrid v1+v2 (BEP 52), Mainline DHT, BEP 19 web seeds, trackers and uTP.
-- **OpenFace compatibility.** OpenFace packs each Hugging Face commit into a deterministic torrent. llmnet joins those swarms by infohash, or derives the infohash itself with OpenFace's published packing rules. It never trusts OpenFace's catalog or witness keys: a file counts only if it matches the publisher's OMS digests.
+- **OpenFace compatibility.** OpenFace packs each Hugging Face commit into a deterministic torrent. llmnet joins those swarms by infohash, or derives the infohash itself with OpenFace's published packing rules. It never trusts OpenFace's catalog. A file counts only if it matches a signed list: a publisher's OMS bundle, or, at the mirror-attested tier, a witness the user's trust list includes, which in the MVP means OpenFace's witness keys (see [Resolving the single point of trust](#resolving-the-single-point-of-trust)).
 - llmnet clients that opt in to seeding serve only models they have verified, which adds seeders to the shared swarms.
 
 ### Model identity and storage

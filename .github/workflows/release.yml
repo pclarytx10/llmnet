@@ -53,7 +53,7 @@ jobs:
             sh scripts/package-deb.sh "${GITHUB_REF_NAME#v}" $arch dist/llmnet-linux-$arch dist
           done
           go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0 app -json -licenses -main cmd/llmnet -output "$RUNNER_TEMP/sbom.cdx.json" .
-          cp "$RUNNER_TEMP/sbom.cdx.json" scripts/install.sh dist/
+          cp "$RUNNER_TEMP/sbom.cdx.json" scripts/install.sh LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_LICENSES.txt dist/
       - uses: sigstore/cosign-installer@v3
       - uses: actions/setup-python@v5
         with:

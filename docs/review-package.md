@@ -33,6 +33,7 @@ One binary plays every role. Code is in `internal/`:
 | `service` | Service files and the root setup script |
 | `trust`, `openface`, `oms`, `modelid` | Signatures, trust list, policy, model IDs |
 | `upstream` | The Hugging Face check |
+| `netcheck` | Detecting blocked or intercepted hosts |
 | `fetch` | BitTorrent and web seeds |
 | `store`, `sandbox` | Format checks, promotion into the store, the confined parser |
 | `catalog`, `inspect`, `mcpserver`, `installed` | Search, reports, MCP tools, reads |
@@ -90,3 +91,4 @@ To try higher security, use a throwaway machine or container: `llmnet setup --sy
 - `migrate` has run on Linux only.
 - No signed, updatable trust list yet.
 - The release workflow has never run.
+- `go-llsqlite/adapter`, which is linked into the binary, ships no license file.

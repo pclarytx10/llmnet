@@ -20,7 +20,7 @@ Coding agents increasingly set up their own tools, and a local model is one of t
 | Pulls whatever the repo holds, including `.bin` pickles and Python code | Only safetensors, GGUF and plain config files are allowed; headers are parsed in a sandbox before anything is promoted |
 | Installs without asking, wherever it likes | You approve each install in a prompt the agent can't answer, showing who signed it, the license and the size |
 | Leaves files any later process can swap | Models are stored read-only under a content ID, and `get_model_path` re-verifies them before handing over a path |
-| Depends on one hub being up, reachable and not rate-limiting | Fetches from BitTorrent peers and HTTPS web seeds, checking every piece, so any source that has the bytes will do |
+| Depends on one hub for the bytes | Fetches from BitTorrent peers and HTTPS web seeds, checking every piece, so any source that has the bytes will do |
 | Leaves no record | Every call and install is logged locally with the caller's name |
 
 ### Concrete gains
@@ -28,14 +28,15 @@ Coding agents increasingly set up their own tools, and a local model is one of t
 - **Fewer wasted downloads.** A wrong 8 GB download is minutes of bandwidth and disk churn; `check_fit` and the format check catch most of those before they start.
 - **A model you can name exactly.** The model ID is a hash of the exact files. Put it in a project's config and every teammate, CI job and agent gets byte-identical weights, from any source.
 - **An answer to "where did this model come from?"** `inspect_model` shows the publisher or witness, the upstream commit and the trust path. That is what a security or compliance review asks for.
-- **Safer autonomy.** You can let an agent manage models without watching it: a policy file decides what it may install on its own (for example, publisher-signed Apache-2.0 models under 10 GB), and everything else waits for you.
-- **Works when the hub doesn't.** Hub outages, rate limits, regional blocks and corporate filters stop a shell download. llmnet falls back to other sources, and `check_network` tells you when something on the network is blocking or intercepting traffic.
+- **Safer autonomy.** An agent can search, check and ask without being watched. A policy file limits what it may ask for (tier, license, size), and every install and removal waits for you. Installing without asking is planned for publisher-signed models, and not built.
+- **Less dependent on the hub.** Downloads come from any peer or web seed that has the bytes, and `check_network` tells you when something on the network is blocking or intercepting traffic. Two things still depend on one place today: the catalog comes from OpenFace with no mirror, and a new request is refused if Hugging Face can't be asked about the files, unless your policy allows it.
 - **Searches stay on your machine.** The catalog is downloaded and searched locally, so what you look for isn't sent anywhere.
 
 ### What it can't promise
 
 - **Bad weights.** A signature proves who published the files, not that the model behaves well. A backdoored model signed by its publisher still installs.
 - **An agent with your full privileges.** In the default mode an agent that has a shell as you could bypass the prompt, just as it could run `ollama pull`. The opt-in higher-security mode runs llmnet as its own OS user to close that gap; nothing helps against an agent with root.
+- **Working through a hub outage.** See above: already-approved downloads can use other sources, but by default new requests need Hugging Face to answer.
 - **Swarm speed today.** In Phase 0 tests, OpenFace's web seed delivered nearly all of an 8 GB model (in about two minutes); peers added little. The peer-to-peer gains grow as people seed.
 - **A witness is not the publisher.** For mirror-attested models llmnet checks the witness-signed files against Hugging Face too, so one stolen witness key is not enough. A compromised publisher account would pass both checks.
 - **Anonymity.** Peers, trackers and web seed hosts see your IP address when you download, and Hugging Face sees which model you asked to install. Anonymous modes are [later work](docs/design.md#appendix-later-work).
@@ -60,6 +61,8 @@ Distributed inference or training, hosting closed or license-violating weights, 
 ## Design at a glance
 
 Full design: [docs/design.md](docs/design.md), covering the threat model, manifest format, MCP tool schemas, install pipeline, legal risks and roadmap.
+
+This is the whole design, not all of it built. Not built yet: seeding, llmnet's own log, subscribed trust and block lists, metadata attestations and automatic installs. [The Phase 1 plan](docs/spike-phase1.md) tracks what is.
 
 | Layer | Choice |
 | --- | --- |
@@ -90,7 +93,7 @@ Coding agent ──► MCP server ──► llmnet core (Go)
 
 ## Status
 
-To try it, start with the [quickstart](docs/quickstart.md). [What llmnet checks, and what it can't](docs/trust.md) explains tiers and approvals.
+To try it, start with the [quickstart](docs/quickstart.md). [What llmnet checks, and what it can't](docs/trust.md) explains tiers, approvals and where the logs are.
 
 Phase 0 spike done (Gate A passed with a demo publisher key). The Go core computes model IDs; verifies OpenSSF Model Signing bundles, key-based and keyless (Sigstore); verifies OpenFace witness attestations; fetches from BitTorrent swarms and web seeds into quarantine; and installs into a read-only store after re-checking every file. See [docs/spike.md](docs/spike.md).
 

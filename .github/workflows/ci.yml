@@ -26,6 +26,11 @@ jobs:
           done
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - run: sh scripts/check-reproducible.sh
+      - name: Third-party licenses are up to date
+        run: |
+          sh scripts/licenses.sh "$RUNNER_TEMP/licenses.txt"
+          diff -u THIRD_PARTY_LICENSES.txt "$RUNNER_TEMP/licenses.txt" | head -50
+          cmp THIRD_PARTY_LICENSES.txt "$RUNNER_TEMP/licenses.txt"
       - name: Test the install script and the .deb
         run: |
           sh scripts/test-install.sh
