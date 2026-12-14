@@ -293,6 +293,21 @@ func (s *Store) Path(id string) (string, *Receipt, error) {
 	return s.modelDir(id), r, nil
 }
 
+// Remove deletes an installed model. The receipt goes first, so a model whose
+// removal was interrupted is never listed or handed out half deleted; running
+// Remove again clears what is left.
+func (s *Store) Remove(id string) error {
+	if len(id) != 64 || strings.Trim(id, "0123456789abcdef") != "" {
+		return fmt.Errorf("bad model ID %q", id)
+	}
+	if err := os.Remove(s.receiptPath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	dir := s.modelDir(id)
+	makeWritable(dir)
+	return os.RemoveAll(dir)
+}
+
 // Verify re-hashes an installed model against its receipt.
 func (s *Store) Verify(id string) error {
 	dir, r, err := s.Path(id)

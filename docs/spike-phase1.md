@@ -236,7 +236,7 @@ Later the same day, on the code with search, policy and the parser sandbox:
       caller, since the daemon can't tell agents from people (D6). No `warn`
       mode or auto-install rules: nothing the daemon installs is
       publisher-signed yet.
-- [ ] `remove_model` also needs approval.
+- [x] `remove_model` also needs approval.
 
 ### 3. Trust list
 
@@ -269,7 +269,7 @@ Later the same day, on the code with search, policy and the parser sandbox:
       `install_status`, as daemon clients. `install_model` takes a model ID or
       name from search, or a manifest path. No `dry_run` yet.
 - [x] `search_models`.
-- [ ] `remove_model`, `inspect_model` and `check_fit`.
+- [ ] `remove_model`, `inspect_model` and `check_fit`. Built: `remove_model`.
 - [ ] `get_model_path` adds suggested settings for llama.cpp, vLLM and
       Ollama.
 - [ ] Contract tests: every tool's output schema, no free text, tier on

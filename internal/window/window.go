@@ -59,8 +59,12 @@ func Ask(ctx context.Context, j daemon.Job) (daemon.Answer, error) {
 		return daemon.AnswerLater, nil
 	}
 	// The window matters; a notification that can't be shown does not.
+	title := "llmnet: approve a model install?"
+	if j.Kind == daemon.KindRemove {
+		title = "llmnet: approve removing a model?"
+	}
 	run(ctx, notifyScript, fmt.Sprintf("%s is waiting for approval, code %s", j.Name, j.Code), "llmnet")
-	out, err := run(ctx, dialogScript, text(j), "llmnet: approve a model install?", strconv.Itoa(seconds))
+	out, err := run(ctx, dialogScript, text(j), title, strconv.Itoa(seconds))
 	if err != nil {
 		return daemon.AnswerLater, err
 	}
@@ -80,6 +84,14 @@ func text(j daemon.Job) string {
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 	line("Code %s", j.Code)
 	line("")
+	if j.Kind == daemon.KindRemove {
+		line("REMOVE this model from the store. Its files are deleted.")
+		line("")
+		line("Model: %s", j.Name)
+		line("Size: %.1f MB in %d files", float64(j.SizeBytes)/1e6, j.FileCount)
+		line("Model ID: %s", j.ModelID)
+		return b.String()
+	}
 	line("Model: %s", j.Name)
 	switch j.Tier {
 	case "mirror_attested":
