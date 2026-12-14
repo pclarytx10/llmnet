@@ -369,11 +369,11 @@ Later the same day, on the code with search, policy and the parser sandbox:
 
 ### 10. Gate B preparation
 
-- [ ] Update the threat model with D1 and D2, the daemon, and the
-      findings above.
-- [ ] Review package: architecture, data flows, trust boundaries, how to
-      build and test, known limits. Include the upstream check and its policy
-      opt-out among the things to test.
+- [x] Update the threat model with D1 and D2, the daemon, and the
+      findings above: [threat-model.md](threat-model.md).
+- [x] Review package: architecture, data flows, trust boundaries, how to
+      build and test, known limits, including the upstream check and its
+      policy opt-out: [review-package.md](review-package.md).
 - [ ] Find and book the reviewer (for example through OpenSSF or OSTIF),
       and agree scope and budget.
 - [ ] Fix findings; publish the report with the MVP announcement.
