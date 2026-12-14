@@ -75,6 +75,7 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	logCommand(os.Args[1])
 	var err error
 	switch os.Args[1] {
 	case "modelid":

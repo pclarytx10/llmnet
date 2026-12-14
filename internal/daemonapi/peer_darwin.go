@@ -10,9 +10,16 @@ func peerIDs(fd int) (uid int, process string, err error) {
 	}
 	// The process name is only a label, so failing to get it is fine.
 	if pid, err := unix.GetsockoptInt(fd, unix.SOL_LOCAL, unix.LOCAL_PEERPID); err == nil {
-		if p, err := unix.SysctlKinfoProc("kern.proc.pid", pid); err == nil {
-			process = unix.ByteSliceToString(p.Proc.P_comm[:])
-		}
+		process = ProcessName(pid)
 	}
 	return int(cred.Uid), process, nil
+}
+
+// ProcessName is the short name of a running process, or "".
+func ProcessName(pid int) string {
+	p, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	if err != nil {
+		return ""
+	}
+	return unix.ByteSliceToString(p.Proc.P_comm[:])
 }

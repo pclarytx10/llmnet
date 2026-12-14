@@ -205,21 +205,15 @@ Later the same day, on the code with search, policy and the parser sandbox:
       before promoting. Done: jobs are persisted, approved ones are verified
       again and resumed, and finished pieces in quarantine are not downloaded
       twice. Tested with a local seeder.
-- [ ] Audit log: every MCP and CLI call with the caller's name and
+- [x] Audit log: every MCP and CLI call with the caller's name and
       process, appended locally (design rule 7). Rate limits per caller.
       Built: the daemon logs requests, decisions, results and reads (repeats
       within a minute once) with uid, process and client; the MCP server logs
       every tool call with the client's name to `mcp-calls.jsonl`. Limits per
       uid: 3 waiting requests, 20 new ones an hour, 3 approval dialogs per
-      job. Not yet: `llmnet` commands that don't use the daemon, such as `verify` and
-      `search`.
-
-### 2. Approval and policy
-
-- [x] Spike: macOS Authorization Services approval the daemon can verify.
-      Done 2026-12-13, it works, with Touch ID: see
-      [spikes/macos-authz](../spikes/macos-authz/README.md). The daemon
-      needs cgo on macOS, so releases need a macOS builder.
+      job. Commands typed at the CLI are logged to `cli-calls.jsonl`, with the
+      calling process and no arguments; commands run as root aren't, and reach
+      the log only through the daemon.
 - [ ] Approval prompt per platform (D2). Shows name, tier, signer or
       witness, trust path, upstream commit, size, license, and for
       mirror-attested models what the witness did and did not check. Built: in
