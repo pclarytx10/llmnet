@@ -41,7 +41,7 @@ Usage:
   llmnet setup [--system]   write a service file, or print the higher-security setup script
   llmnet daemon [--system]  run the daemon
   llmnet migrate [--from DIR]   move a standard-mode store to higher security
-  llmnet search [--format gguf] [--max-gb N] [--license ID] [--all] [words...]   search the catalog
+  llmnet search [--format gguf] [--max-gb N] [--license ID] [--tag T] [--quant Q] [--max-params B] [--all] [words...]
   llmnet request <name | model-id>   ask the daemon to install a catalog model
   llmnet request --openface-manifest m.json [--torrent m.torrent]   ask the daemon to install
   llmnet approve <job-id> | deny <job-id>

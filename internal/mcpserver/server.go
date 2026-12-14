@@ -115,7 +115,7 @@ func New() *mcp.Server {
 	}, listInstalledTool)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_model_path",
-		Description: "Get the local directory of an installed model by model ID, after re-checking its files against the install receipt. Read-only.",
+		Description: "Get the local directory of an installed model by model ID, after re-checking its files against the install receipt, with suggested ways to load it. Read-only.",
 	}, getModelPathTool)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "check_network",
@@ -407,21 +407,22 @@ type GetModelPathInput struct {
 }
 
 type GetModelPathOutput struct {
-	Path string `json:"path"`
-	Tier string `json:"tier"`
+	Path string    `json:"path"`
+	Tier string    `json:"tier"`
+	Run  []Runtime `json:"run" jsonschema:"ways to load the model; suggestions, not run or checked by llmnet"`
 }
 
 func getModelPathTool(ctx context.Context, _ *mcp.CallToolRequest, in GetModelPathInput) (*mcp.CallToolResult, GetModelPathOutput, error) {
 	s, err := openStore()
 	if err != nil {
-		return nil, GetModelPathOutput{}, err
+		return nil, GetModelPathOutput{Run: []Runtime{}}, err
 	}
 	p, r, err := s.Path(in.ModelID)
 	if err != nil {
-		return nil, GetModelPathOutput{}, err
+		return nil, GetModelPathOutput{Run: []Runtime{}}, err
 	}
 	if err := s.Verify(in.ModelID); err != nil {
-		return nil, GetModelPathOutput{}, errors.New("installed files changed since install; ask the user to run `llmnet path --verify` to see how")
+		return nil, GetModelPathOutput{Run: []Runtime{}}, errors.New("installed files changed since install; ask the user to run `llmnet path --verify` to see how")
 	}
-	return nil, GetModelPathOutput{Path: p, Tier: r.Tier}, nil
+	return nil, GetModelPathOutput{Path: p, Tier: r.Tier, Run: runtimes(p, r.Files)}, nil
 }
