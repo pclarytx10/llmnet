@@ -28,7 +28,12 @@ func TestDefaults(t *testing.T) {
 	if err := r.Check(id, "mirror_attested", "Apache-2.0", 1<<40); err != nil {
 		t.Fatal(err)
 	}
-	for _, license := range []string{"other", "llama3", ""} {
+	for _, license := range []string{"llama3.1", "gemma"} {
+		if err := r.Check(id, "mirror_attested", license, 1); err != nil {
+			t.Error(err)
+		}
+	}
+	for _, license := range []string{"other", "unknown", "cc-by-nc-4.0", ""} {
 		if err := r.Check(id, "mirror_attested", license, 1); !errors.Is(err, ErrRefused) {
 			t.Errorf("license %q: %v", license, err)
 		}

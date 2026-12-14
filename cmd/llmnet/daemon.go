@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -236,6 +237,9 @@ func cmdApprove(ctx context.Context, args []string) error {
 		}
 		fmt.Fprintf(os.Stderr, "  size:     %.1f MB in %d files\n  model ID: %s\n  expires:  in %s\n",
 			float64(j.SizeBytes)/1e6, j.FileCount, j.ModelId, time.Until(j.Expires.AsTime()).Round(time.Second))
+		if strings.HasPrefix(j.License, "llama") || j.License == "gemma" {
+			fmt.Fprintln(os.Stderr, "  note:     this license has conditions on use and sharing; read it before approving")
+		}
 		if j.Tier == "mirror_attested" {
 			fmt.Fprintln(os.Stderr, "  note:     a witness checked these files match the upstream commit; the publisher did not sign them")
 		}
