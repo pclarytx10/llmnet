@@ -156,10 +156,10 @@ API (`proto/llmnet/daemon/v1`, standard-mode socket, peer credentials) and the
 The MCP server's `search_models`, `install_model` and `install_status` use the
 same pieces. `cancel`, service files, `llmnet setup` and higher-security mode
 followed, then the macOS Authorization Services prompt and the macOS
-standard-mode notification and window. Still to do: the standard-mode
-notification on Linux, the polkit prompt, migration between modes, and
-per-caller limits (today there is one limit of 5 waiting requests and one open
-dialog).
+standard-mode notification and window, per-user limits (stream 1), and the
+check of witnessed files against Hugging Face before a person is asked
+(stream 8). Still to do: the standard-mode notification on Linux, the polkit
+prompt and migration between modes.
 
 First live run (2026-12-13, macOS, Qwen2.5-0.5B from its OpenFace `.torrent`):
 request, approve at the terminal, installed in under 10 s, and `path --verify`
@@ -227,7 +227,9 @@ Later the same day, on the code with search, policy and the parser sandbox:
       a stray Return approves nothing. Approve and Deny were run for real on
       macOS 27 from a daemon started in a terminal, not yet as a launch agent.
       The notification shows as coming from Script Editor. Linux has no window
-      yet.
+      yet. The terminal and window say whether Hugging Face confirmed the
+      file hashes, and the macOS authentication dialog says when it did not;
+      this wording hasn't been looked at on screen.
 - [x] Approvals expire, are bound to one model ID and one job, and are
       logged.
 - [ ] Policy file. Built: minimum tier, size limit and license allowlist in
@@ -235,7 +237,8 @@ Later the same day, on the code with search, policy and the parser sandbox:
       at request, approval and download. One minimum tier applies to every
       caller, since the daemon can't tell agents from people (D6). No `warn`
       mode or auto-install rules: nothing the daemon installs is
-      publisher-signed yet.
+      publisher-signed yet. `allow_unconfirmed_upstream` (default false) lets
+      a mirror-attested model be requested when Hugging Face gives no answer.
 - [x] `remove_model` also needs approval.
 
 ### 3. Trust list
@@ -274,10 +277,16 @@ Later the same day, on the code with search, policy and the parser sandbox:
 - [x] `remove_model`, `inspect_model` and `check_fit`.
 - [ ] `get_model_path` adds suggested settings for llama.cpp, vLLM and
       Ollama.
+- [x] Limit what a tool can reach: paths only in the model store and folders
+      named with `llmnet mcp --allow-dir`, and `check_network` only on the
+      services llmnet depends on.
 - [ ] Contract tests: every tool's output schema, no free text, tier on
-      every result.
+      every result. Built: output schemas, path and host limits, and hostile
+      file names and network text kept out of results. Not yet: a check for a
+      tier on every result.
 - [ ] Prompt-injection test set: hostile model names, descriptions and
-      manifests, checked to come out fenced or refused.
+      manifests, checked to come out fenced or refused. Built: file names and
+      network text.
 
 ### 6. Install pipeline hardening
 
@@ -309,12 +318,21 @@ Later the same day, on the code with search, policy and the parser sandbox:
       Decided 2026-12-14: rely on OpenFace's witnesses, which the client
       already verifies, and run no llmnet witness for the MVP. That avoids
       hosting one and keeping its key. The cost is that the tier depends on
-      one outside project: if its keys are compromised or its catalog
-      stops, mirror-attested installs have no other witness. An llmnet
-      witness is left to Phase 2, which needs two independent ones.
+      one outside project. An llmnet witness is left to Phase 2, which needs
+      two independent ones.
 - [x] Don't rest on the witness alone: check mirror-attested files against
-      the signed commit on Hugging Face. Built: see [Resolving the single
-      point of trust](design.md#resolving-the-single-point-of-trust).
+      the signed commit on Hugging Face, so a stolen OpenFace key is not
+      enough by itself. Built: see [Resolving the single point of
+      trust](design.md#resolving-the-single-point-of-trust). What remains:
+      - If OpenFace's catalog or witnesses stop, there are no new
+        mirror-attested models to install. The check confirms a signature; it
+        can't replace one.
+      - With `allow_unconfirmed_upstream = true` and no answer from Hugging
+        Face, the witness is trusted alone.
+      - A compromised publisher account on Hugging Face passes both checks.
+- [ ] Run a full daemon install with the upstream check. So far the check
+      alone has been run against huggingface.co (20 catalog models,
+      2026-12-14), and the daemon's handling is unit-tested with a stub.
 - [ ] Phase 2: require two independent operators, not two keys.
 
 ### 9. Releases
@@ -333,7 +351,8 @@ Later the same day, on the code with search, policy and the parser sandbox:
 - [ ] Update the threat model with D1 and D2, the daemon, and the
       findings above.
 - [ ] Review package: architecture, data flows, trust boundaries, how to
-      build and test, known limits.
+      build and test, known limits. Include the upstream check and its policy
+      opt-out among the things to test.
 - [ ] Find and book the reviewer (for example through OpenSSF or OSTIF),
       and agree scope and budget.
 - [ ] Fix findings; publish the report with the MVP announcement.
