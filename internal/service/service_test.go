@@ -4,6 +4,8 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/pclarytx10/llmnet/internal/authz"
 )
 
 func TestFiles(t *testing.T) {
@@ -18,6 +20,10 @@ func TestFiles(t *testing.T) {
 		script, err := System(goos, "/home/me/my tools/llmnet", strings.Repeat("a", 64))
 		if err != nil {
 			t.Fatal(err)
+		}
+		writes := strings.Contains(script, "security authorizationdb write "+authz.Right+" <<'PLIST'\n"+authz.RightPlist+"PLIST\n")
+		if writes != (goos == "darwin") {
+			t.Fatal(goos, "authorization right written:", writes)
 		}
 		c := exec.Command("sh", "-n")
 		c.Stdin = strings.NewReader(script)

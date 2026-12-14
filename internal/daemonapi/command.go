@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/pclarytx10/llmnet/internal/authz"
 	"github.com/pclarytx10/llmnet/internal/store"
 )
 
@@ -29,11 +30,20 @@ func Command() string {
 }
 
 // ApproveCommand is what a person runs to approve job id. In higher-security
-// mode it is the root-owned binary under sudo, with -k so that a cached
-// password from earlier doesn't answer for them.
+// mode it is the root-owned binary: by itself where it can show the macOS
+// dialog, otherwise as SudoApproveCommand.
 func ApproveCommand(id string) string {
-	if store.SystemInstalled() {
-		return "sudo -k " + SystemBinary + " approve " + id
+	if !store.SystemInstalled() {
+		return Command() + " approve " + id
 	}
-	return Command() + " approve " + id
+	if authz.Supported {
+		return SystemBinary + " approve " + id
+	}
+	return SudoApproveCommand(id)
+}
+
+// SudoApproveCommand approves job id as root in higher-security mode, with -k
+// so that a cached password from earlier doesn't answer for the person.
+func SudoApproveCommand(id string) string {
+	return "sudo -k " + SystemBinary + " approve " + id
 }

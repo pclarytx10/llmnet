@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/pclarytx10/llmnet/internal/authz"
 	"github.com/pclarytx10/llmnet/internal/catalog"
 	"github.com/pclarytx10/llmnet/internal/daemon"
 	"github.com/pclarytx10/llmnet/internal/daemonapi"
@@ -74,6 +76,10 @@ func withDaemon(f func(pb.DaemonClient) error) error {
 	if err != nil {
 		return err
 	}
+	return withDaemonAt(socket, f)
+}
+
+func withDaemonAt(socket string, f func(pb.DaemonClient) error) error {
 	c, closeClient, err := daemonapi.Dial(socket, daemonapi.ClientCLI)
 	if err != nil {
 		return err
@@ -214,13 +220,24 @@ func warnMagnetOnly(ctx context.Context, manifest []byte) {
 	warnBlocked(netcheck.CheckAll(ctx, netcheck.MagnetWebSeedHosts(m.MagnetURI), netcheck.Options{}), "web seed")
 }
 
-// cmdApprove shows a waiting request and asks the person at the terminal.
-// There is deliberately no --yes.
+// cmdApprove shows a waiting request and asks the person: at the terminal, or
+// in higher-security mode without root, in the macOS dialog. There is
+// deliberately no --yes.
 func cmdApprove(ctx context.Context, args []string) error {
 	if len(args) != 1 {
 		return fmt.Errorf("usage: llmnet approve <job-id>")
 	}
-	return withDaemon(func(c pb.DaemonClient) error {
+	socket, err := daemonapi.DefaultSocket()
+	if err != nil {
+		return err
+	}
+	dialog := store.SystemInstalled() && os.Geteuid() != 0
+	if dialog {
+		// Never hand an authorization reference to a socket named by
+		// $LLMNET_SOCKET.
+		socket = daemonapi.SystemSocket()
+	}
+	return withDaemonAt(socket, func(c pb.DaemonClient) error {
 		j, err := c.GetJob(ctx, &pb.GetJobRequest{JobId: args[0]})
 		if err != nil {
 			return err
@@ -243,15 +260,27 @@ func cmdApprove(ctx context.Context, args []string) error {
 		if j.Tier == "mirror_attested" {
 			fmt.Fprintln(os.Stderr, "  note:     a witness checked these files match the upstream commit; the publisher did not sign them")
 		}
-		if store.SystemInstalled() && os.Geteuid() != 0 {
-			return fmt.Errorf("approving needs root: run `%s`", daemonapi.ApproveCommand(j.Id))
-		}
-		if !confirm("Approve? [y/N] ") {
+		req := &pb.ApproveRequest{JobId: j.Id, ModelId: j.ModelId}
+		if dialog {
+			form, free, err := authz.New()
+			if errors.Is(err, authz.ErrUnsupported) {
+				return fmt.Errorf("approving needs root: run `%s`", daemonapi.SudoApproveCommand(j.Id))
+			} else if err != nil {
+				return err
+			}
+			defer free()
+			req.Authorization = form
+			fmt.Fprintf(os.Stderr, "Approve in the macOS dialog, after checking that it shows code %s.\n", j.Code)
+		} else if !confirm("Approve? [y/N] ") {
 			fmt.Fprintf(os.Stderr, "not approved; to refuse it, run `%s deny %s`\n", daemonapi.Command(), j.Id)
 			os.Exit(3)
 		}
-		j, err = c.Approve(ctx, &pb.ApproveRequest{JobId: j.Id, ModelId: j.ModelId})
+		id := j.Id
+		j, err = c.Approve(ctx, req)
 		if err != nil {
+			if code := status.Code(err); dialog && (code == codes.PermissionDenied || code == codes.FailedPrecondition) {
+				return fmt.Errorf("%s\nWithout a desktop (over SSH, say), run `%s`", status.Convert(err).Message(), daemonapi.SudoApproveCommand(id))
+			}
 			return err
 		}
 		fmt.Fprintf(os.Stderr, "approved; follow it with `%s status --wait %s`\n", daemonapi.Command(), j.Id)

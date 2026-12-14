@@ -25,6 +25,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/pclarytx10/llmnet/internal/authz"
 	"github.com/pclarytx10/llmnet/internal/daemon"
 	pb "github.com/pclarytx10/llmnet/internal/daemonpb"
 	"github.com/pclarytx10/llmnet/internal/store"
@@ -40,8 +41,18 @@ func Serve(ctx context.Context, socket string, o daemon.Options) error {
 	return serve(ctx, socket, o, false)
 }
 
+// askPerson has a person approve in a dialog the system draws. It is nil where
+// there is no such dialog, and a variable so that tests can answer it.
+var askPerson = func() func(form []byte, prompt string) error {
+	if !authz.Supported {
+		return nil
+	}
+	return authz.Ask
+}()
+
 // ServeSystem runs a higher-security daemon, as its own user: any local user
-// can connect and ask, and only root can approve.
+// can connect and ask. Approving takes root, or on macOS a person who
+// authenticates in the system's dialog.
 func ServeSystem(ctx context.Context, socket string, o daemon.Options) error {
 	return serve(ctx, socket, o, true)
 }
@@ -65,12 +76,19 @@ func serve(ctx context.Context, socket string, o daemon.Options, system bool) er
 	defer m.Close()
 
 	s := grpc.NewServer(grpc.Creds(peerCreds{insecure.NewCredentials(), system}), grpc.MaxRecvMsgSize(maxMessage))
-	pb.RegisterDaemonServer(s, &server{m: m, system: system})
+	pb.RegisterDaemonServer(s, &server{m: m, system: system, ask: askPerson})
 	stop := context.AfterFunc(ctx, s.Stop)
 	defer stop()
 	log.Printf("listening on %s", socket)
 	if system {
-		log.Print("higher-security mode: only root can approve")
+		if authz.Supported {
+			log.Print("higher-security mode: approving takes the macOS dialog, or root")
+			if err := authz.CheckRight(); err != nil {
+				log.Printf("warning: %v", err)
+			}
+		} else {
+			log.Print("higher-security mode: only root can approve")
+		}
 	} else {
 		log.Print("standard mode: approvals hold against agents limited to MCP, not against an agent with a shell running as you")
 	}
@@ -211,6 +229,7 @@ type server struct {
 	pb.UnimplementedDaemonServer
 	m      *daemon.Manager
 	system bool
+	ask    func(form []byte, prompt string) error // nil if only root can approve
 }
 
 // mayStop guards deny and cancel in higher-security mode, where other users
@@ -283,15 +302,37 @@ func (s *server) InstallStatus(r *pb.GetJobRequest, stream grpc.ServerStreamingS
 }
 
 func (s *server) Approve(ctx context.Context, r *pb.ApproveRequest) (*pb.Job, error) {
-	if s.system && caller(ctx).UID != 0 {
-		return nil, status.Errorf(codes.PermissionDenied, "approving needs root: run `%s`", ApproveCommand(r.JobId))
+	c := caller(ctx)
+	var j daemon.Job
+	var err error
+	switch {
+	case !s.system || c.UID == 0:
+		j, err = s.m.Approve(r.JobId, r.ModelId, c)
+	case s.ask != nil && len(r.Authorization) > 0:
+		j, err = s.m.ApproveAsking(r.JobId, r.ModelId, c, func(j daemon.Job) error {
+			return s.ask(r.Authorization, approvalPrompt(j))
+		})
+	default:
+		return nil, status.Errorf(codes.PermissionDenied, "approving needs root: run `%s`", SudoApproveCommand(r.JobId))
 	}
-	j, err := s.m.Approve(r.JobId, r.ModelId, caller(ctx))
 	if err != nil {
 		return nil, apiError(err, codes.Internal)
 	}
 	log.Printf("request %s approved", j.Code)
 	return toProto(j), nil
+}
+
+// approvalPrompt is the dialog's text, made only from the verified job. The
+// name is limited to the characters repo names use.
+func approvalPrompt(j daemon.Job) string {
+	tier := j.Tier
+	switch j.Tier {
+	case "mirror_attested":
+		tier = "checked by a witness, not signed by its publisher"
+	case "publisher_signed":
+		tier = "signed by its publisher"
+	}
+	return fmt.Sprintf("llmnet wants to install the model %s (%s). Check that the request code is %s.", j.Name, tier, j.Code)
 }
 
 func (s *server) Deny(ctx context.Context, r *pb.DenyRequest) (*pb.Job, error) {
@@ -325,7 +366,11 @@ func apiError(err error, otherwise codes.Code) error {
 		code = codes.NotFound
 	case errors.Is(err, daemon.ErrNotPending), errors.Is(err, daemon.ErrMismatch), errors.Is(err, daemon.ErrNotRunning), errors.Is(err, trust.ErrRefused):
 		code = codes.FailedPrecondition
-	case errors.Is(err, daemon.ErrBusy):
+	case errors.Is(err, authz.ErrRefused):
+		code = codes.PermissionDenied
+	case errors.Is(err, authz.ErrNoDialog):
+		code = codes.FailedPrecondition
+	case errors.Is(err, daemon.ErrBusy), errors.Is(err, daemon.ErrPrompting):
 		code = codes.ResourceExhausted
 	case errors.Is(err, store.ErrAlreadyInstalled):
 		code = codes.AlreadyExists

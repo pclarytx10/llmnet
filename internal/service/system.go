@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/pclarytx10/llmnet/internal/authz"
 	"github.com/pclarytx10/llmnet/internal/daemonapi"
 	"github.com/pclarytx10/llmnet/internal/store"
 )
@@ -72,14 +73,22 @@ fi
 ` + plist(daemonapi.SystemBinary, "llmnet", store.SystemRoot+"/daemon.log", "daemon", "--system") + `PLIST
 chown root:wheel ` + file + `
 chmod 644 ` + file + `
+# Approving in the macOS dialog needs this right. Writing it here, as root,
+# stops anyone else from defining it first.
+security authorizationdb write ` + authz.Right + ` <<'PLIST'
+` + authz.RightPlist + `PLIST
 launchctl bootout system/` + Label + ` 2>/dev/null || true
 launchctl bootstrap system ` + file + `
 `
-		remove = "launchctl bootout system/" + Label + "; rm /Library/LaunchDaemons/" + Label + ".plist"
+		remove = "launchctl bootout system/" + Label + "; rm /Library/LaunchDaemons/" + Label + ".plist; security authorizationdb remove " + authz.Right
 	default:
 		return "", fmt.Errorf("no setup script for %s", goos)
 	}
 	bin := daemonapi.SystemBinary
+	approve := "approve installs with: sudo -k " + bin + " approve <job>"
+	if goos == "darwin" {
+		approve = "approve installs with: " + bin + " approve <job> (over SSH, with sudo -k)"
+	}
 	dir := strings.TrimSuffix(bin, "/llmnet")
 	check := "sha256sum"
 	if goos == "darwin" {
@@ -87,7 +96,8 @@ launchctl bootstrap system ` + file + `
 	}
 	return `#!/bin/sh
 # Sets up llmnet's higher-security mode: a separate llmnet user owns the store,
-# trust list and policy, and approving an install needs sudo.
+# trust list and policy, and approving an install needs a person: sudo, or
+# on macOS the system's authentication dialog.
 # Read this, then run it with sudo. To undo it, as root:
 #   ` + remove + `; rm -r ` + store.SystemConfig + ` ` + dir + `
 # then remove ` + store.SystemRoot + ` and the llmnet user if you no longer want the models.
@@ -112,7 +122,7 @@ chmod 755 ` + store.SystemRoot + `
 : > ` + store.SystemMarker + `
 
 ` + service + `
-echo "higher-security mode is set up; approve installs with: sudo -k ` + bin + ` approve <job>"
+echo "higher-security mode is set up; ` + approve + `"
 if [ -n "${SUDO_USER:-}" ] && su "$SUDO_USER" -c 'sudo -k -n true' 2>/dev/null; then
 	echo "WARNING: $SUDO_USER can use sudo without a password, so an agent running as $SUDO_USER can approve its own installs" >&2
 fi

@@ -485,3 +485,49 @@ func TestRulesApplyAtEveryStep(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestApproveAsking(t *testing.T) {
+	e := newEnv(t)
+	m := e.open()
+	defer m.Close()
+	j := e.submit(m, e.manifest(nil))
+
+	never := func(Job) error { t.Error("asked about a job that can't be approved"); return nil }
+	if _, err := m.ApproveAsking("nope", j.ModelID, me, never); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, err := m.ApproveAsking(j.ID, "another-model", me, never); !errors.Is(err, ErrMismatch) {
+		t.Fatal(err)
+	}
+
+	refused := errors.New("no")
+	got, err := m.ApproveAsking(j.ID, j.ModelID, me, func(asked Job) error {
+		if asked.ID != j.ID || asked.Code != j.Code {
+			t.Errorf("asked about %+v", asked)
+		}
+		if _, err := m.ApproveAsking(j.ID, j.ModelID, me, never); !errors.Is(err, ErrPrompting) {
+			t.Error("a second dialog:", err)
+		}
+		return refused
+	})
+	if !errors.Is(err, refused) || got.State != StatePending || e.fetches.Load() != 0 {
+		t.Fatal(got.State, err)
+	}
+
+	// An answer that arrives too late approves nothing.
+	_, err = m.ApproveAsking(j.ID, j.ModelID, me, func(Job) error {
+		e.now = e.now.Add(ApprovalTTL)
+		return nil
+	})
+	if !errors.Is(err, ErrNotPending) || e.fetches.Load() != 0 {
+		t.Fatal(err)
+	}
+
+	j = e.submit(m, e.manifest(nil))
+	if _, err := m.ApproveAsking(j.ID, j.ModelID, me, func(Job) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got := wait(t, m, j.ID); got.State != StateInstalled {
+		t.Fatal(got.State, got.Error)
+	}
+}
