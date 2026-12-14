@@ -174,7 +174,7 @@ terminal over SSH.
 - [ ] Two modes (D1). Built: `llmnet setup` writes a launchd agent or systemd
       user unit; `llmnet setup --system` prints a root script for the
       `llmnet` user, a system service and `sudo llmnet approve`. Tested on
-      Ubuntu 24.04 in an LXD container; not yet run on macOS.
+      Ubuntu 24.04 in an LXD container and on macOS 27.
 - [ ] Migration from standard to higher security, re-verifying every model.
 - [ ] CLI and MCP server become thin clients of the daemon. `llmnet
       install` without a daemon stays available for tests and scripts.
