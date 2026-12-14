@@ -237,6 +237,8 @@ func (s *Store) Install(srcDir string, r Receipt) (string, error) {
 		}
 	}
 
+	s.share(stage, staged)
+
 	// Lock everything but the top directory, move it into place, then lock
 	// the top directory (renaming a directory needs write access to it).
 	if err := makeReadOnly(stage, false); err != nil {
