@@ -107,6 +107,16 @@ On macOS the daemon also asks about each request in a window, with Approve, Deny
 
 What the daemon may install is set by `~/.config/llmnet/policy.toml` (`min_tier`, `max_size_gb`, `licenses`, and `allow_unconfirmed_upstream`, which lets a mirror-attested model be requested when Hugging Face can't be asked); `llmnet trust` shows what is in force. By default it allows permissive licenses such as Apache 2.0 and MIT, plus the Llama and Gemma licenses. `llmnet setup` writes a service file, and `llmnet setup --system` prints a script for a higher-security setup in which approving needs `sudo`, or on macOS your password or Touch ID in a system dialog.
 
+### Moving to higher security
+
+1. Stop your standard-mode daemon and remove its service: `systemctl --user disable --now llmnet` on Linux, `launchctl bootout gui/$(id -u)/org.llmnet.daemon` on macOS, and delete the unit or plist that `llmnet setup` wrote.
+2. `llmnet setup --system > setup.sh`, read it, then `sudo sh setup.sh`.
+3. `/usr/local/libexec/llmnet/llmnet migrate`, and approve each model it asks about.
+
+Every model is looked up in the signed catalog, verified and approved like a new install. Its files are copied from your old store and hashed again, so nothing is downloaded. Models the catalog no longer lists, or that the new policy refuses, are reported and left behind. Blocks, added witnesses and policy are not carried over. The old store is not deleted.
+
+To go back, run the undo commands at the top of `setup.sh`; your old store works again if you haven't deleted it. Models installed only in higher security have to be requested again.
+
 ## Roadmap
 
 | Phase | Scope | Gate | What takes longest |

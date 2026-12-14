@@ -325,6 +325,9 @@ func cmdApprove(ctx context.Context, args []string) error {
 			action = "REMOVE: "
 		}
 		fmt.Fprintf(os.Stderr, "Request %s\n  %s  %s\n  tier:     %s\n  signer:   %s\n", j.Code, action, j.Name, j.Tier, j.Signer)
+		if j.LocalFiles {
+			fmt.Fprintln(os.Stderr, "  files:    ones already on this computer, checked against the signature")
+		}
 		if j.Upstream != "" {
 			fmt.Fprintf(os.Stderr, "  upstream: %s\n", j.Upstream)
 		}
