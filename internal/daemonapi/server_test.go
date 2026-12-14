@@ -19,6 +19,7 @@ import (
 
 	"github.com/pclarytx10/llmnet/internal/daemon"
 	pb "github.com/pclarytx10/llmnet/internal/daemonpb"
+	"github.com/pclarytx10/llmnet/internal/modelid"
 	"github.com/pclarytx10/llmnet/internal/openface"
 	"github.com/pclarytx10/llmnet/internal/store"
 )
@@ -67,6 +68,7 @@ func TestInstallOverSocket(t *testing.T) {
 	opts := daemon.Options{
 		StateDir: filepath.Join(dir, "state"), Store: s,
 		Witnesses: []openface.Witness{{Name: "test-witness", PublicKey: pub}},
+		Confirm:   func(context.Context, string, string, []modelid.File) error { return nil },
 		Fetch: func(_ context.Context, _ daemon.Source, q string, _ func(int64, int64)) (string, error) {
 			if err := os.MkdirAll(q, 0o700); err != nil {
 				return "", err

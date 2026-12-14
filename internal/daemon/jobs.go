@@ -28,6 +28,7 @@ import (
 	"github.com/pclarytx10/llmnet/internal/openface"
 	"github.com/pclarytx10/llmnet/internal/store"
 	"github.com/pclarytx10/llmnet/internal/trust"
+	"github.com/pclarytx10/llmnet/internal/upstream"
 )
 
 // State is where a job is. Only Approve moves a job out of StatePending
@@ -86,24 +87,27 @@ type Request struct {
 // Job is one install request. The fields shown to a person all come from the
 // verified manifest.
 type Job struct {
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind,omitempty"`
-	Code      string    `json:"code"` // short code shown when approving
-	State     State     `json:"state"`
-	ModelID   string    `json:"model_id"`
-	Name      string    `json:"name"`
-	Tier      string    `json:"tier"`
-	Signer    string    `json:"signer"`
-	Upstream  string    `json:"upstream,omitempty"`
-	License   string    `json:"license,omitempty"`
-	SizeBytes int64     `json:"size_bytes"`
-	FileCount int       `json:"file_count"`
-	Created   time.Time `json:"created"`
-	Expires   time.Time `json:"expires"`
-	Done      int64     `json:"done_bytes"`
-	Total     int64     `json:"total_bytes"`
-	Path      string    `json:"path,omitempty"`
-	Error     string    `json:"error,omitempty"`
+	ID       string `json:"id"`
+	Kind     string `json:"kind,omitempty"`
+	Code     string `json:"code"` // short code shown when approving
+	State    State  `json:"state"`
+	ModelID  string `json:"model_id"`
+	Name     string `json:"name"`
+	Tier     string `json:"tier"`
+	Signer   string `json:"signer"`
+	Upstream string `json:"upstream,omitempty"`
+	// Unconfirmed says why Hugging Face could not be asked about the files;
+	// empty means it confirmed them.
+	Unconfirmed string    `json:"unconfirmed,omitempty"`
+	License     string    `json:"license,omitempty"`
+	SizeBytes   int64     `json:"size_bytes"`
+	FileCount   int       `json:"file_count"`
+	Created     time.Time `json:"created"`
+	Expires     time.Time `json:"expires"`
+	Done        int64     `json:"done_bytes"`
+	Total       int64     `json:"total_bytes"`
+	Path        string    `json:"path,omitempty"`
+	Error       string    `json:"error,omitempty"`
 }
 
 // record is what is kept on disk. The signed input is kept rather than the
@@ -124,6 +128,9 @@ type Options struct {
 	// request, approval and download, so changes apply without a restart.
 	Rules func() (*trust.Rules, error)
 	Fetch Fetcher // default: the BitTorrent back end
+	// Confirm checks signed files against their upstream commit, returning
+	// upstream.ErrMismatch or upstream.ErrUnavailable. Default: Hugging Face.
+	Confirm func(ctx context.Context, repo, revision string, files []modelid.File) error
 	// Ask, if set, puts a waiting job to the person at the desktop. It must
 	// return when ctx ends. Its answer approves a job, so leave it nil unless
 	// only a person can give it.
@@ -145,6 +152,7 @@ type Manager struct {
 	// Guarded by mu; they start afresh with the daemon.
 	submitted map[int][]time.Time // new requests by uid
 	prompts   map[string]int      // approval dialogs shown per job
+	confirmed map[string]bool     // model ID and commit that upstream agreed on
 	reads     map[any]time.Time   // reads recently logged
 
 	mu      sync.Mutex
@@ -178,6 +186,9 @@ func Open(o Options) (*Manager, error) {
 	if o.Fetch == nil {
 		o.Fetch = Torrent
 	}
+	if o.Confirm == nil {
+		o.Confirm = upstream.Client{}.Check
+	}
 	if o.Now == nil {
 		o.Now = time.Now
 	}
@@ -196,7 +207,7 @@ func Open(o Options) (*Manager, error) {
 		}
 	}
 	m := &Manager{opts: o, slot: make(chan struct{}, 1), asks: make(chan string, 64),
-		submitted: map[int][]time.Time{}, prompts: map[string]int{}, reads: map[any]time.Time{}, jobs: map[string]*record{}, cancels: map[string]context.CancelFunc{}}
+		submitted: map[int][]time.Time{}, prompts: map[string]int{}, confirmed: map[string]bool{}, reads: map[any]time.Time{}, jobs: map[string]*record{}, cancels: map[string]context.CancelFunc{}}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	if err := m.load(); err != nil {
 		return nil, err
@@ -251,8 +262,15 @@ func (m *Manager) Submit(req Request, c Caller) (Job, error) {
 		return Job{}, err
 	}
 
+	unconfirmed, err := m.confirm(v.attested)
+	if err != nil {
+		m.audit("submit_refused", nil, c, err.Error())
+		return Job{}, err
+	}
+
 	return m.add(Job{
-		ModelID: v.attested.ModelID, Name: v.attested.RepoID, Tier: v.attested.Tier,
+		Unconfirmed: unconfirmed,
+		ModelID:     v.attested.ModelID, Name: v.attested.RepoID, Tier: v.attested.Tier,
 		Signer: "witness " + v.attested.Witness, Upstream: v.attested.Upstream,
 		License: v.attested.License, SizeBytes: v.size, FileCount: len(v.attested.Files),
 	}, req, c, func() error {
@@ -261,6 +279,48 @@ func (m *Manager) Submit(req Request, c Caller) (Job, error) {
 		}
 		return nil
 	})
+}
+
+// confirm asks upstream about a mirror-attested model, before a person is
+// asked. It returns why there was no answer, if the policy lets that pass.
+func (m *Manager) confirm(a *openface.Attested) (string, error) {
+	key := a.ModelID + " " + a.Upstream
+	m.mu.Lock()
+	done := m.confirmed[key]
+	m.mu.Unlock()
+	if done {
+		return "", nil
+	}
+	err := m.opts.Confirm(m.ctx, a.RepoID, a.Revision, a.Files)
+	switch {
+	case err == nil:
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.confirmed[key] = true
+		return "", nil
+	case !errors.Is(err, upstream.ErrUnavailable):
+		return "", fmt.Errorf("%w: %w", trust.ErrRefused, err)
+	}
+	rules, rerr := m.opts.Rules()
+	if rerr != nil {
+		return "", rerr
+	}
+	if !rules.AllowUnconfirmed {
+		return "", fmt.Errorf("%w: %w. To install on the witness's word alone, a person can set allow_unconfirmed_upstream = true in policy.toml", trust.ErrRefused, err)
+	}
+	return err.Error(), nil
+}
+
+// UpstreamLine is the upstream commit and whether it confirmed the files, for
+// the person deciding.
+func (j Job) UpstreamLine() string {
+	switch {
+	case j.Upstream == "":
+		return ""
+	case j.Unconfirmed != "":
+		return j.Upstream + " (NOT confirmed: " + j.Unconfirmed + ")"
+	}
+	return j.Upstream + " (file hashes confirmed by Hugging Face)"
 }
 
 // SubmitRemove records a request to remove an installed model, waiting for
@@ -372,6 +432,9 @@ func (m *Manager) approvable(r *record, modelID string) error {
 	rules, err := m.opts.Rules()
 	if err != nil {
 		return err
+	}
+	if r.Unconfirmed != "" && !rules.AllowUnconfirmed {
+		return fmt.Errorf("%w: Hugging Face never confirmed these files", trust.ErrRefused)
 	}
 	return rules.Check(r.ModelID, r.Tier, r.License, r.SizeBytes)
 }

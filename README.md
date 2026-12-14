@@ -2,7 +2,7 @@
 
 > Working name. Status: Phase 0 spike done; Phase 1 (agent MVP) in progress.
 
-An open-source peer-to-peer network for open-weight LLMs. It uses BitTorrent swarms and HTTPS web seeds. Every model it installs is signed by its publisher or attested by a witness. An MCP server lets coding agents search for, verify and, with a person's approval, install models.
+Signed model delivery that agents can request and people approve. It uses BitTorrent swarms and HTTPS web seeds. Every model it installs is signed by its publisher or attested by a witness. An MCP server lets coding agents search for, verify and, with a person's approval, install models.
 
 ## Why
 
@@ -37,7 +37,8 @@ Coding agents increasingly set up their own tools, and a local model is one of t
 - **Bad weights.** A signature proves who published the files, not that the model behaves well. A backdoored model signed by its publisher still installs.
 - **An agent with your full privileges.** In the default mode an agent that has a shell as you could bypass the prompt, just as it could run `ollama pull`. The opt-in higher-security mode runs llmnet as its own OS user to close that gap; nothing helps against an agent with root.
 - **Swarm speed today.** In Phase 0 tests, OpenFace's web seed delivered nearly all of an 8 GB model (in about two minutes); peers added little. The peer-to-peer gains grow as people seed.
-- **Anonymity.** Peers, trackers and web seed hosts see your IP address when you download. Anonymous modes are [later work](docs/design.md#appendix-later-work).
+- **A witness is not the publisher.** For mirror-attested models llmnet checks the witness-signed files against Hugging Face too, so one stolen witness key is not enough. A compromised publisher account would pass both checks.
+- **Anonymity.** Peers, trackers and web seed hosts see your IP address when you download, and Hugging Face sees which model you asked to install. Anonymous modes are [later work](docs/design.md#appendix-later-work).
 
 ### Status of these features
 
@@ -104,7 +105,7 @@ go build ./cmd/llmnet
 
 On macOS the daemon also asks about each request in a window, with Approve, Deny and Later buttons (`llmnet daemon --window=false` turns it off). In this standard setup, approval holds against an agent that can only use llmnet's MCP tools, not one that can run programs as you.
 
-What the daemon may install is set by `~/.config/llmnet/policy.toml` (`min_tier`, `max_size_gb`, `licenses`); `llmnet trust` shows what is in force. By default it allows permissive licenses such as Apache 2.0 and MIT, plus the Llama and Gemma licenses. `llmnet setup` writes a service file, and `llmnet setup --system` prints a script for a higher-security setup in which approving needs `sudo`, or on macOS your password or Touch ID in a system dialog.
+What the daemon may install is set by `~/.config/llmnet/policy.toml` (`min_tier`, `max_size_gb`, `licenses`, and `allow_unconfirmed_upstream`, which lets a mirror-attested model be requested when Hugging Face can't be asked); `llmnet trust` shows what is in force. By default it allows permissive licenses such as Apache 2.0 and MIT, plus the Llama and Gemma licenses. `llmnet setup` writes a service file, and `llmnet setup --system` prints a script for a higher-security setup in which approving needs `sudo`, or on macOS your password or Touch ID in a system dialog.
 
 ## Roadmap
 

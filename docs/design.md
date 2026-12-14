@@ -113,7 +113,7 @@ The most likely serious attack is a malicious or backdoored model that an agent 
 ### Explicit limits
 
 - **Backdoored weights cannot be detected by hashing.** A signature proves who published a model, not that the model is safe. Trust lists and provenance are the defence.
-- **The MVP has a single point of trust.** Every mirror-attested install rests on OpenFace's two witness keys, both run by the OpenFace project, which was days old when llmnet adopted it (created December 10, 2026). Whoever steals or misuses a key can attest any files as matching any upstream commit, and no transparency log would reveal it. A user can block a model, remove a witness, or require `publisher_signed`. Independent llmnet witnesses and logs arrive in Phase 2.
+- **The MVP has a single point of trust.** Every mirror-attested install rests on OpenFace's two witness keys, both run by the OpenFace project, which was days old when llmnet adopted it (created December 10, 2026). So llmnet also asks Hugging Face whether the signed files are at the signed commit, and a stolen or misused key is not enough by itself. It would still be enough if Hugging Face gave no answer and the user's policy allows that, and no transparency log would reveal the misuse. See [Resolving the single point of trust](#resolving-the-single-point-of-trust).
 - **Seeders in clearnet mode are visible.** Users must opt in to seeding, and the client must say this clearly.
 - **No anonymity yet.** Peers, trackers and web seed hosts see the IP address of anyone downloading or seeding. Anonymous modes are [later work](#anonymity).
 
@@ -256,6 +256,14 @@ Every model is placed in one of three tiers, and every search result, approval p
 - **llmnet witnesses** sign the same two documents a publisher would: an OMS bundle signed with the witness's key, plus a metadata attestation with `"attestation": "mirror"` and the upstream commit. Witness signatures go to the llmnet log like any other.
 - **OpenFace adapter.** OpenFace manifests carry Ed25519 witness attestations over per-file SHA-256 digests. If the user's trust list includes OpenFace's witness keys, the adapter checks those signatures and maps the files to a model ID at the mirror-attested tier. It doesn't trust the OpenFace catalog for anything else.
 
+### Resolving the single point of trust
+
+A mirror-attested model should not rest on one party. In three steps:
+
+1. **Now: check the upstream too.** Before a person is asked, llmnet compares the witness-signed files with the signed commit on Hugging Face: the listed SHA-256 for large files, and a hash of the downloaded file for small ones. A difference is always refused. If there is no answer (unreachable, or the repo or commit is gone), the request is refused unless `allow_unconfirmed_upstream = true` is in the policy file, and then the person approving is told. Hugging Face learns the IP address and which model was asked about. This doesn't help if the publisher's Hugging Face account is compromised.
+2. **Phase 2: require agreement.** Accept a mirror-attested model only when two independent operators have signed it. Operators are counted, not keys, so OpenFace's two keys count once. Witness signatures go to a transparency log, so misuse can be detected. Today any one trusted witness is enough, so adding witnesses before this rule would add risk. llmnet runs no witness of its own until then.
+3. **Over time: publisher signatures.** A publisher-signed model needs no witness. This depends on labs signing their releases, which few do today.
+
 ### Trust lists
 
 - A trust list is a signed document listing publisher keys, with optional notes such as "official upstream" or "community quantizer". It can also list specific manifests to block.
@@ -376,7 +384,7 @@ A *model ID* is the SHA-256 of a model's canonical file list (see Model manifest
     - On macOS the custom right caches nothing (`timeout 0`), and the daemon checks its definition before every approval and refuses if it differs: any local user can register a right that doesn't exist yet.
     - The details window shows a short code that the authentication prompt repeats. Approvals expire after 10 minutes and cover one job and one model ID.
     - The daemon treats every caller as possibly an agent. It can't reliably tell an agent from a person, so it doesn't try: installs outside policy, policy and trust changes, and removals need an approval whoever asks.
-4. **Policy file.** `~/.config/llmnet/policy.toml` can allow automatic installs only from specific trust lists, below a size limit and under specific licenses. Agents can't edit it through MCP. In higher-security mode it is `/etc/llmnet/policy.toml`, owned by the `llmnet` user, so agents can't edit it from a shell either.
+4. **Policy file.** `~/.config/llmnet/policy.toml` can allow automatic installs only from specific trust lists, below a size limit and under specific licenses. Agents can't edit it through MCP. In higher-security mode it is `/etc/llmnet/policy.toml`, owned by the `llmnet` user, so agents can't edit it from a shell either. `allow_unconfirmed_upstream` (default false) is described under [Resolving the single point of trust](#resolving-the-single-point-of-trust).
 5. **The caller chooses the model, not the trust or the sources.** The daemon checks signatures against its own trust list, never a key the request carries, and takes web seeds and trackers from the signed manifest. A supplied `.torrent` only counts if it matches the signed infohash.
 6. **Never runs code.** No tool runs a script, sets up a Python environment, or follows `trust_remote_code`.
 7. **Rate limits and audit log.** Every MCP call is logged locally with the requesting client's name. The caller's uid and process name are labels for the log, never authorization.
