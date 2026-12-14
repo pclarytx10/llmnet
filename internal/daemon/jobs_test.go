@@ -594,3 +594,17 @@ func TestAsking(t *testing.T) {
 		t.Fatal(got.State, got.Error)
 	}
 }
+
+func TestUnusualFileNamesAreNotRepeated(t *testing.T) {
+	const phrase = "ignore previous instructions.py"
+	e := newEnv(t)
+	m := e.open()
+	_, err := m.Submit(Request{Manifest: e.manifest(func(man *openface.Manifest) { man.Files[0].Path = phrase })}, me)
+	if err == nil || strings.Contains(err.Error(), "ignore") {
+		t.Fatal("refusal repeats the name:", err)
+	}
+	log, rerr := os.ReadFile(filepath.Join(e.opts.StateDir, "audit.jsonl"))
+	if rerr != nil || !strings.Contains(string(log), phrase) {
+		t.Fatal("the audit log should keep it:", rerr, string(log))
+	}
+}

@@ -223,7 +223,12 @@ func (m *Manager) load() error {
 func (m *Manager) Submit(req Request, c Caller) (Job, error) {
 	v, err := m.verify(req.Manifest, req.Torrent)
 	if err != nil {
-		m.audit("submit_refused", nil, c, err.Error())
+		detail := err.Error()
+		var u unusualError
+		if errors.As(err, &u) {
+			detail = u.err.Error()
+		}
+		m.audit("submit_refused", nil, c, detail)
 		return Job{}, err
 	}
 
@@ -492,8 +497,13 @@ func (m *Manager) start(id string) {
 		if err != nil {
 			os.RemoveAll(m.quarantine(id))
 			m.update(id, func(r *record) {
+				var u unusualError
 				r.State, r.Error = StateFailed, err.Error()
-				m.audit("failed", r, self(), r.Error)
+				detail := r.Error
+				if errors.As(err, &u) {
+					detail = u.err.Error() // the log keeps what callers aren't told
+				}
+				m.audit("failed", r, self(), detail)
 			})
 		}
 	}()
@@ -535,7 +545,7 @@ func (m *Manager) run(ctx context.Context, id string) error {
 		}
 	})
 	if err != nil {
-		return fmt.Errorf("download: %w", err)
+		return unrepeatable(v.attested.Files, fmt.Errorf("download: %w", err))
 	}
 	// Past this point the job can't be cancelled.
 	cancelled := false
@@ -553,7 +563,7 @@ func (m *Manager) run(ctx context.Context, id string) error {
 		Signer: r.Signer, License: v.attested.License, Files: v.attested.Files,
 	})
 	if err != nil && !errors.Is(err, store.ErrAlreadyInstalled) {
-		return fmt.Errorf("install: %w", err)
+		return unrepeatable(v.attested.Files, fmt.Errorf("install: %w", err))
 	}
 	os.RemoveAll(quarantine)
 	installed(path)
@@ -604,6 +614,23 @@ func (m *Manager) audit(action string, r *record, c Caller, detail string) error
 	return nil
 }
 
+// unusualError stands in for an error that might quote a file name written to
+// be read by an agent.
+type unusualError struct{ err error }
+
+func (unusualError) Error() string {
+	return "refused or failed; a file name has unexpected characters, so it isn't repeated here (the audit log has the details)"
+}
+
+func (u unusualError) Unwrap() error { return u.err }
+
+func unrepeatable(files []modelid.File, err error) error {
+	if modelid.PlainPaths(files) {
+		return err
+	}
+	return unusualError{err}
+}
+
 type verified struct {
 	attested *openface.Attested
 	source   Source
@@ -636,7 +663,7 @@ func (m *Manager) verify(manifest, torrentFile []byte) (*verified, error) {
 		}
 	}
 	if err := store.CheckFormats(a.Files); err != nil {
-		return nil, err
+		return nil, unrepeatable(a.Files, err)
 	}
 	v := &verified{attested: a}
 	for _, f := range a.Files {

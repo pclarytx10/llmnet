@@ -7,6 +7,7 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
@@ -28,6 +29,7 @@ type ModelIDInput struct {
 
 type ModelIDOutput struct {
 	ModelID string         `json:"model_id"`
+	Tier    string         `json:"tier" jsonschema:"always unverified: a hash says nothing about who made the files"`
 	Files   []modelid.File `json:"files"`
 }
 
@@ -92,6 +94,7 @@ type VerifyOutput struct {
 // New builds the MCP server.
 func New() *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "llmnet", Version: Version}, nil)
+	s.AddReceivingMiddleware(fenceErrors)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "model_id",
 		Description: "Compute the llmnet model ID of a local model directory. Read-only.",
@@ -149,10 +152,11 @@ func checkNetworkTool(ctx context.Context, _ *mcp.CallToolRequest, in CheckNetwo
 		return nil, CheckNetworkOutput{}, fmt.Errorf("at most 20 hosts per check")
 	}
 	out := CheckNetworkOutput{Results: netcheck.CheckAll(ctx, hosts, netcheck.Options{})}
-	for _, r := range out.Results {
+	for i, r := range out.Results {
 		if r.Status.Blocked() {
 			out.Blocked = true
 		}
+		out.Results[i] = plainNetwork(r)
 	}
 	return nil, out, nil
 }
@@ -160,19 +164,27 @@ func checkNetworkTool(ctx context.Context, _ *mcp.CallToolRequest, in CheckNetwo
 func modelIDTool(ctx context.Context, _ *mcp.CallToolRequest, in ModelIDInput) (*mcp.CallToolResult, ModelIDOutput, error) {
 	files, err := modelid.HashDir(in.Dir, modelid.DefaultIgnore)
 	if err != nil {
-		return nil, ModelIDOutput{}, err
+		return nil, ModelIDOutput{}, errUnreadableDir
 	}
 	id, err := modelid.ID(files)
 	if err != nil {
 		return nil, ModelIDOutput{}, err
 	}
-	return nil, ModelIDOutput{ModelID: id, Files: files}, nil
+	return nil, ModelIDOutput{ModelID: id, Tier: "unverified", Files: plainFiles(files)}, nil
 }
 
 func verifyTool(ctx context.Context, _ *mcp.CallToolRequest, in VerifyInput) (*mcp.CallToolResult, VerifyOutput, error) {
 	spec := SignerSpec{KeyPath: in.PublicKey, Identity: oms.Identity{
 		Subject: in.Identity, SubjectRegex: in.IdentityRegex, Issuer: in.Issuer, IssuerRegex: in.IssuerRegex}}
 	out, err := Verify(in.Dir, in.Bundle, spec)
+	// The CLI shows the reason in full; an agent gets it only if no file name
+	// could be speaking through it.
+	if onDisk, herr := modelid.HashDir(in.Dir, modelid.DefaultIgnore); herr != nil {
+		return nil, VerifyOutput{}, errUnreadableDir
+	} else if out.Problem != "" && !modelid.PlainPaths(onDisk) {
+		out.Problem = unusualName
+	}
+	out.Problem, out.Signer = fence(out.Problem), fence(out.Signer)
 	return nil, out, err
 }
 
@@ -239,7 +251,30 @@ type OpenFaceResult struct {
 
 func verifyOpenFaceTool(ctx context.Context, _ *mcp.CallToolRequest, in VerifyOpenFaceInput) (*mcp.CallToolResult, OpenFaceResult, error) {
 	out, err := VerifyOpenFace(in.Dir, in.Manifest, openface.DefaultWitnesses)
-	return nil, out, err
+	if err != nil {
+		return nil, out, errors.New("could not check: the manifest or the directory is missing, unreadable or not what it should be")
+	}
+	return nil, plainResult(out), nil
+}
+
+// plainResult is what an agent is told about an OpenFace check.
+func plainResult(out OpenFaceResult) OpenFaceResult {
+	if m := out.Model; m != nil {
+		if name(m.RepoID) == "" || name(m.Revision) == "" || (m.License != "" && name(m.License) == "") {
+			return OpenFaceResult{Tier: "unverified", Problem: "the signed repo name, revision or license has unexpected characters"}
+		}
+		plain := *m
+		plain.Upstream, plain.Witness = "hf://"+m.RepoID+"@"+m.Revision, fence(m.Witness)
+		plain.Files = plainFiles(m.Files)
+		if name(m.InfoHashV2) == "" {
+			plain.InfoHashV2 = ""
+		}
+		out.Model = &plain
+	} else if !out.Verified && out.Problem != "" {
+		// The reason can quote a file name, from the manifest or the disk.
+		out.Problem = "the files or the manifest's signature did not check out; `llmnet verify-openface` says which"
+	}
+	return out
 }
 
 // VerifyOpenFace checks dir against an OpenFace manifest signed by one of
@@ -308,7 +343,7 @@ func listInstalledTool(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) 
 	}
 	out := ListInstalledOutput{Models: []InstalledModel{}}
 	for _, r := range list {
-		out.Models = append(out.Models, InstalledModel{r.ModelID, r.Name, r.Revision, r.Tier, r.Signer, r.License, r.SizeBytes})
+		out.Models = append(out.Models, InstalledModel{r.ModelID, name(r.Name), name(r.Revision), r.Tier, fence(r.Signer), name(r.License), r.SizeBytes})
 	}
 	return nil, out, nil
 }
@@ -332,7 +367,7 @@ func getModelPathTool(ctx context.Context, _ *mcp.CallToolRequest, in GetModelPa
 		return nil, GetModelPathOutput{}, err
 	}
 	if err := s.Verify(in.ModelID); err != nil {
-		return nil, GetModelPathOutput{}, fmt.Errorf("installed files changed since install: %w", err)
+		return nil, GetModelPathOutput{}, errors.New("installed files changed since install; ask the user to run `llmnet path --verify` to see how")
 	}
 	return nil, GetModelPathOutput{Path: p, Tier: r.Tier}, nil
 }
