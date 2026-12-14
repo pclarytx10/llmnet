@@ -349,6 +349,9 @@ func approvalPrompt(j daemon.Job) string {
 	if j.Kind == daemon.KindRemove {
 		return fmt.Sprintf("llmnet wants to REMOVE the model %s. Check that the request code is %s.", j.Name, j.Code)
 	}
+	if j.Unconfirmed != "" {
+		tier += "; Hugging Face did NOT confirm its files"
+	}
 	return fmt.Sprintf("llmnet wants to install the model %s (%s). Check that the request code is %s.", j.Name, tier, j.Code)
 }
 
@@ -420,7 +423,7 @@ func Finished(s pb.Job_State) bool {
 func toProto(j daemon.Job) *pb.Job {
 	return &pb.Job{
 		Id: j.ID, Kind: j.Kind, Code: j.Code, State: states[j.State], ModelId: j.ModelID, Name: j.Name,
-		Tier: j.Tier, Signer: j.Signer, Upstream: j.Upstream, License: j.License,
+		Tier: j.Tier, Signer: j.Signer, Upstream: j.UpstreamLine(), License: j.License,
 		SizeBytes: j.SizeBytes, FileCount: int32(j.FileCount),
 		Created: timestamppb.New(j.Created), Expires: timestamppb.New(j.Expires),
 		DoneBytes: j.Done, TotalBytes: j.Total, Path: j.Path, Error: j.Error,

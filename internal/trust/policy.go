@@ -10,13 +10,14 @@ import (
 	"strings"
 )
 
-// policy.toml holds three settings, so this reads just the part of TOML they
-// need: top-level `key = value` lines with a string, a number or a one-line
-// array of strings, and comments. Everything else is refused.
+// policy.toml holds four settings, so this reads just the part of TOML they
+// need: top-level `key = value` lines with a string, a number, a boolean or
+// a one-line array of strings, and comments. Everything else is refused.
 //
 //	min_tier    = "publisher_signed"       # or "mirror_attested" (default)
 //	max_size_gb = 40
 //	licenses    = ["apache-2.0", "mit"]    # "*" allows any
+//	allow_unconfirmed_upstream = true      # default false
 
 var (
 	policyLine = regexp.MustCompile(`^([a-z_]+)\s*=\s*(.+?)$`)
@@ -53,6 +54,11 @@ func readPolicy(path string, r *Rules) error {
 				return bad
 			}
 			r.MinTier = s[1]
+		case "allow_unconfirmed_upstream":
+			if value != "true" && value != "false" {
+				return bad
+			}
+			r.AllowUnconfirmed = value == "true"
 		case "max_size_gb":
 			gb, err := strconv.ParseFloat(value, 64)
 			if err != nil || !(gb > 0 && gb < 1e6) {

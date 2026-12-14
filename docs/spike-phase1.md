@@ -312,6 +312,10 @@ Later the same day, on the code with search, policy and the parser sandbox:
       one outside project: if its keys are compromised or its catalog
       stops, mirror-attested installs have no other witness. An llmnet
       witness is left to Phase 2, which needs two independent ones.
+- [x] Don't rest on the witness alone: check mirror-attested files against
+      the signed commit on Hugging Face. Built: see [Resolving the single
+      point of trust](design.md#resolving-the-single-point-of-trust).
+- [ ] Phase 2: require two independent operators, not two keys.
 
 ### 9. Releases
 

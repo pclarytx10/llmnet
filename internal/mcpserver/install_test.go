@@ -15,6 +15,7 @@ import (
 	"github.com/pclarytx10/llmnet/internal/daemon"
 	"github.com/pclarytx10/llmnet/internal/daemonapi"
 	pb "github.com/pclarytx10/llmnet/internal/daemonpb"
+	"github.com/pclarytx10/llmnet/internal/modelid"
 	"github.com/pclarytx10/llmnet/internal/store"
 )
 
@@ -29,6 +30,7 @@ func TestInstallTools(t *testing.T) {
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	socket := filepath.Join(dir, "run", "d.sock")
 	t.Setenv("LLMNET_SOCKET", socket)
+	allow(t, dir, filepath.Dir(manifestPath))
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
@@ -90,6 +92,7 @@ func TestInstallTools(t *testing.T) {
 	go func() {
 		served <- daemonapi.Serve(serveCtx, socket, daemon.Options{
 			StateDir: filepath.Join(dir, "state"), Store: s,
+			Confirm: func(context.Context, string, string, []modelid.File) error { return nil },
 			Fetch: func(context.Context, daemon.Source, string, func(int64, int64)) (string, error) {
 				t.Error("downloaded without approval")
 				return "", context.Canceled

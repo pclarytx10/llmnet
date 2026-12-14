@@ -14,6 +14,7 @@ import (
 	"github.com/pclarytx10/llmnet/internal/authz"
 	"github.com/pclarytx10/llmnet/internal/daemon"
 	pb "github.com/pclarytx10/llmnet/internal/daemonpb"
+	"github.com/pclarytx10/llmnet/internal/modelid"
 	"github.com/pclarytx10/llmnet/internal/store"
 )
 
@@ -102,7 +103,7 @@ func serveSystemForTest(t *testing.T, fetch daemon.Fetcher) (pb.DaemonClient, co
 	served := make(chan error, 1)
 	go func() {
 		served <- ServeSystem(serveCtx, socket, daemon.Options{StateDir: filepath.Join(dir, "state"), Store: s,
-			Fetch: fetch})
+			Fetch: fetch, Confirm: func(context.Context, string, string, []modelid.File) error { return nil }})
 	}()
 	t.Cleanup(func() {
 		stop()

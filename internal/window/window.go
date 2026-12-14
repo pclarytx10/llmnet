@@ -101,7 +101,7 @@ func text(j daemon.Job) string {
 	}
 	line("Signer: %s", j.Signer)
 	if j.Upstream != "" {
-		line("Upstream: %s", j.Upstream)
+		line("Upstream: %s", j.UpstreamLine())
 	}
 	if j.License != "" {
 		line("License: %s", j.License)

@@ -23,6 +23,7 @@ import (
 	"github.com/pclarytx10/llmnet/internal/openface"
 	"github.com/pclarytx10/llmnet/internal/sandbox"
 	"github.com/pclarytx10/llmnet/internal/store"
+	"github.com/pclarytx10/llmnet/internal/upstream"
 )
 
 const version = "0.0.0-spike"
@@ -52,7 +53,8 @@ Usage:
   llmnet path [--verify] <model-id>
   llmnet fetch [--quarantine DIR] [--timeout 30m] [--no-netcheck] <magnet | file.torrent>
   llmnet netcheck [host...]   detect blocking or interception of hosts
-  llmnet mcp            run the MCP server on stdio
+  llmnet mcp [--allow-dir DIR]...
+                        run the MCP server on stdio
   llmnet version
 `
 
@@ -112,6 +114,13 @@ func main() {
 	case "netcheck":
 		err = cmdNetcheck(ctx, os.Args[2:])
 	case "mcp":
+		fs := flag.NewFlagSet("mcp", flag.ExitOnError)
+		fs.Func("allow-dir", "a folder, besides the model store, that tools may read (repeatable)", func(v string) error {
+			dir, err := filepath.Abs(v)
+			mcpserver.AllowDirs = append(mcpserver.AllowDirs, dir)
+			return err
+		})
+		fs.Parse(os.Args[2:])
 		mcpserver.Version = version
 		if root, err := store.UserRoot(); err == nil {
 			mcpserver.CallLog = filepath.Join(root, "mcp-calls.jsonl")
@@ -321,6 +330,7 @@ func cmdInstall(args []string) error {
 	var witnesses witnessFlags
 	fs.Var(&witnesses, "witness", "trusted OpenFace witness as name=hexkey (repeatable); default: OpenFace's pinned keys")
 	yes := fs.Bool("yes", false, "install without asking (for scripts run by a person)")
+	unconfirmed := fs.Bool("allow-unconfirmed", false, "with a witness manifest: install even if Hugging Face can't be asked about the files")
 	fs.Parse(args)
 	if fs.NArg() != 1 || (*ofManifest == "") == (*bundle == "") {
 		return fmt.Errorf("usage: llmnet install (--openface-manifest m.json | --bundle model.sig (--key key.pub | --identity ID --issuer URL)) [--yes] <quarantine-dir>")
@@ -341,6 +351,19 @@ func cmdInstall(args []string) error {
 	if err := store.CheckFormats(r.Files); err != nil {
 		return err
 	}
+	upstreamNote := ""
+	if r.Tier == "mirror_attested" {
+		switch err := (upstream.Client{}).Check(context.Background(), r.Name, r.Revision, r.Files); {
+		case err == nil:
+			upstreamNote = " (file hashes confirmed by Hugging Face)"
+		case errors.Is(err, upstream.ErrUnavailable) && *unconfirmed:
+			upstreamNote = " (NOT confirmed: " + err.Error() + ")"
+		case errors.Is(err, upstream.ErrUnavailable):
+			return fmt.Errorf("not installed: %w (--allow-unconfirmed installs on the witness's word alone)", err)
+		default:
+			return fmt.Errorf("not installed: %w", err)
+		}
+	}
 
 	var size int64
 	for _, f := range onDisk {
@@ -352,7 +375,7 @@ func cmdInstall(args []string) error {
 	}
 	fmt.Fprintf(os.Stderr, "Install %s\n  tier:     %s\n  signer:   %s\n", name, r.Tier, r.Signer)
 	if r.Upstream != "" {
-		fmt.Fprintf(os.Stderr, "  upstream: %s\n", r.Upstream)
+		fmt.Fprintf(os.Stderr, "  upstream: %s%s\n", r.Upstream, upstreamNote)
 	}
 	if r.License != "" {
 		fmt.Fprintf(os.Stderr, "  license:  %s\n", r.License)

@@ -100,3 +100,14 @@ func TestLocal(t *testing.T) {
 		t.Fatal("misspelt field accepted")
 	}
 }
+
+func TestAllowUnconfirmedUpstream(t *testing.T) {
+	for policy, want := range map[string]bool{"": false, "allow_unconfirmed_upstream = false\n": false, "allow_unconfirmed_upstream = true\n": true} {
+		if r, err := load(t, policy); err != nil || r.AllowUnconfirmed != want {
+			t.Errorf("%q: %v, %v", policy, r, err)
+		}
+	}
+	if _, err := load(t, "allow_unconfirmed_upstream = yes\n"); err == nil {
+		t.Error("accepted a value that isn't true or false")
+	}
+}

@@ -131,3 +131,7 @@ To use the MCP server from Claude Code:
 ```bash
 claude mcp add llmnet -- /absolute/path/to/llmnet mcp
 ```
+
+The tools that take a path read only the model store. To let them check files
+elsewhere, add `--allow-dir /path/to/folder` after `mcp`. `check_network` checks
+only the services llmnet depends on; `llmnet netcheck` can check any host.

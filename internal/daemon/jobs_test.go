@@ -22,6 +22,7 @@ import (
 	"github.com/anacrolix/torrent/metainfo"
 
 	"github.com/pclarytx10/llmnet/internal/fetch"
+	"github.com/pclarytx10/llmnet/internal/modelid"
 	"github.com/pclarytx10/llmnet/internal/openface"
 	"github.com/pclarytx10/llmnet/internal/store"
 	"github.com/pclarytx10/llmnet/internal/trust"
@@ -73,6 +74,7 @@ func newEnv(t *testing.T) *env {
 	e.opts = Options{
 		StateDir: filepath.Join(dir, "state"), Store: s,
 		Witnesses: []openface.Witness{{Name: "test-witness", PublicKey: pub}},
+		Confirm:   func(context.Context, string, string, []modelid.File) error { return nil },
 		Now:       func() time.Time { return e.now },
 		Fetch: func(_ context.Context, _ Source, q string, _ func(int64, int64)) (string, error) {
 			e.fetches.Add(1)

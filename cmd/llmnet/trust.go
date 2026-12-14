@@ -30,7 +30,8 @@ func cmdTrust(args []string) error {
 			witnesses = append(witnesses, trust.Witness{Name: w.Name, Key: fmt.Sprintf("%x", []byte(w.PublicKey))})
 		}
 		return printJSON(map[string]any{"config_dir": dir, "witnesses": witnesses, "blocked": r.Blocked,
-			"min_tier": r.MinTier, "max_size_bytes": r.MaxBytes, "licenses": r.Licenses})
+			"min_tier": r.MinTier, "max_size_bytes": r.MaxBytes, "licenses": r.Licenses,
+			"allow_unconfirmed_upstream": r.AllowUnconfirmed})
 	}
 	l, err := trust.ReadLocal(dir)
 	if err != nil {
