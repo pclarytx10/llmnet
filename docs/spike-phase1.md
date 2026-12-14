@@ -1,6 +1,6 @@
 # Phase 1 plan: Agent MVP
 
-Status: **planning**, started 2026-12-13. Decisions D1–D6 made 2026-12-13. Phase 0 is done: see
+Status: **building**, started 2026-12-13. Decisions D1–D6 made 2026-12-13. Phase 0 is done: see
 [spike.md](spike.md).
 
 **Goal.** A coding agent finds a model, asks to install it, and a person
@@ -169,8 +169,20 @@ Linux (2026-12-13, Ubuntu 24.04 in the LXD sandbox): all tests passed, and the
 same model installed through the daemon into an empty store, approved at the
 terminal over SSH.
 
+Later the same day, on the code with search, policy and the parser sandbox:
+
+- **Higher-security mode:** a full install on Ubuntu 24.04 (approved as root in
+  the container) and on macOS 27 (approved with `sudo`). A non-root user was
+  refused, including by a direct API call. This found a `trust.json` that root
+  could write unreadable to the daemon, since fixed.
+- **Standard-mode services:** the systemd user unit started; the macOS launch
+  agent also restarted after a kill. It had no log file, since fixed.
+- **MCP:** `search_models`, `install_model` by name and model ID and
+  `install_status` against the live catalog. No install has been run to
+  completion through MCP.
+
 - [ ] Long-running service: job queue for installs, state directory, the
-      store, seeding, and the gRPC API (D6).
+      store, seeding, and the gRPC API (D6). Built: all but seeding.
 - [ ] Two modes (D1). Built: `llmnet setup` writes a launchd agent or systemd
       user unit; `llmnet setup --system` prints a root script for the
       `llmnet` user, a system service and `sudo llmnet approve`. Tested on
@@ -179,9 +191,13 @@ terminal over SSH.
 - [ ] CLI and MCP server become thin clients of the daemon. `llmnet
       install` without a daemon stays available for tests and scripts.
 - [ ] Jobs survive restarts: resume downloads from quarantine, re-verify
-      before promoting.
+      before promoting. Built: jobs are persisted, and approved ones are
+      verified again and resumed. Reuse of a partial download is not tested.
 - [ ] Audit log: every MCP and CLI call with the caller's name and
       process, appended locally (design rule 7). Rate limits per caller.
+      Built: the daemon logs requests, decisions and results with uid,
+      process and client (CLI or MCP). Read-only calls are not logged, and
+      there is no per-caller limit.
 
 ### 2. Approval and policy
 
@@ -224,7 +240,7 @@ terminal over SSH.
       (seeders, web seeds), estimated download time.
 - [ ] `check_fit`: local VRAM/RAM/disk against the model's size and
       quantization.
-- [ ] Untrusted text. Search returns only fields limited to the characters
+- [x] Untrusted text. Search returns only fields limited to the characters
       repo names use, and never summaries or tags; fuzzed.
 
 ### 5. MCP tools
@@ -281,7 +297,8 @@ terminal over SSH.
 - [ ] Packages: Homebrew tap and `.deb`; install script that checks the
       signature.
 - [ ] CI on Linux and macOS runners, plus the existing vet, race tests
-      and govulncheck.
+      and govulncheck. Built: Linux CI runs vet, race tests, a short fuzz of
+      each parser and govulncheck. No macOS runner yet.
 
 ### 10. Gate B preparation
 
@@ -318,9 +335,10 @@ terminal over SSH.
       person's approval, and can't change policy or trust.
 - [ ] In higher security mode, the same holds for an agent with a shell
       running as the user. In standard mode, the docs and `llmnet status`
-      state that limit plainly.
+      state that limit plainly. So far only the daemon's log states it;
+      `llmnet status` reports a job, not the mode (D1).
 - [ ] Hostile manifests, names and files are fenced, refused, or crash
       only the sandboxed parser, never the daemon.
-- [ ] Fuzzing runs in CI with no open crashes.
+- [x] Fuzzing runs in CI with no open crashes.
 - [ ] Signed, reproducible releases.
 - [ ] External review done and its findings fixed or documented.
