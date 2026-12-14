@@ -4,7 +4,7 @@ Status: draft · December 2026
 
 ## Summary
 
-This is an open-source peer-to-peer network that distributes open-weight LLMs. It uses BitTorrent swarms and HTTPS web seeds. Instead of a blockchain, a signed transparency log records who published what. An MCP server lets coding agents search for, verify and (with a person's approval) install models. A native transport, chunk dedupe, Tor anonymity and Nostr gossip come later, and are described in the [appendix](#appendix-later-work).
+This is an open-source peer-to-peer network that distributes open-weight LLMs. It uses BitTorrent swarms and HTTPS web seeds. Instead of a blockchain, signed transparency logs record who published what: Sigstore's Rekor today, and llmnet's own log from Phase 2. The MVP's mirror-attested models are in neither. An MCP server lets coding agents search for, verify and (with a person's approval) install models. A native transport, chunk dedupe, Tor anonymity and Nostr gossip come later, and are described in the [appendix](#appendix-later-work).
 
 The central design bet: **agent-safe installs are the product.** Peer-to-peer distribution of model weights already exists (see [Related projects](#related-projects)), and model signing already has a standard (OpenSSF Model Signing). No existing MCP server downloads models peer-to-peer or checks who published them. llmnet's main contribution is the layer between a coding agent and a swarm of strangers: publisher verification, trust policy and human-approved installs.
 
@@ -104,7 +104,7 @@ The most likely serious attack is a malicious or backdoored model that an agent 
 
 ### What we protect
 
-- **Integrity.** Users get exactly the bytes the publisher signed. Defended by content hashes, signatures and the transparency log.
+- **Integrity.** Users get exactly the bytes a publisher signed or a witness attested. Defended by content hashes and signatures, and by transparency logs where the signature is in one.
 - **Authenticity and provenance.** Who published this, and which upstream commit it came from. Defended by publisher keys and provenance fields in the manifest.
 - **Host safety.** Installing a model never runs code. Defended by the install pipeline and file-format allowlist.
 - **Confidentiality of traffic.** HTTPS traffic is encrypted. BitTorrent traffic is only obfuscated, and the client says so plainly.
@@ -113,6 +113,7 @@ The most likely serious attack is a malicious or backdoored model that an agent 
 ### Explicit limits
 
 - **Backdoored weights cannot be detected by hashing.** A signature proves who published a model, not that the model is safe. Trust lists and provenance are the defence.
+- **The MVP has a single point of trust.** Every mirror-attested install rests on OpenFace's two witness keys, both run by the OpenFace project, which was days old when llmnet adopted it (created December 10, 2026). Whoever steals or misuses a key can attest any files as matching any upstream commit, and no transparency log would reveal it. A user can block a model, remove a witness, or require `publisher_signed`. Independent llmnet witnesses and logs arrive in Phase 2.
 - **Seeders in clearnet mode are visible.** Users must opt in to seeding, and the client must say this clearly.
 - **No anonymity yet.** Peers, trackers and web seed hosts see the IP address of anyone downloading or seeding. Anonymous modes are [later work](#anonymity).
 
@@ -170,7 +171,7 @@ llmnet doesn't depend on any single transport. The core asks a back end for file
 
 - Built on anacrolix/torrent: hybrid v1+v2 (BEP 52), Mainline DHT, BEP 19 web seeds, trackers and uTP.
 - **OpenFace compatibility.** OpenFace packs each Hugging Face commit into a deterministic torrent. llmnet joins those swarms by infohash, or derives the infohash itself with OpenFace's published packing rules. It never trusts OpenFace's catalog or witness keys: a file counts only if it matches the publisher's OMS digests.
-- llmnet clients seed the models they have verified, which adds seeders to the shared swarms.
+- llmnet clients that opt in to seeding serve only models they have verified, which adds seeders to the shared swarms.
 
 ### Model identity and storage
 
@@ -230,7 +231,7 @@ Names and trust live in three separate layers. A transparency log records what w
 
 - Keyless OMS signatures are already recorded in **Sigstore's Rekor** log. llmnet verifies their inclusion proofs and doesn't duplicate them.
 - An **llmnet log** (append-only Merkle log, RFC 9162 style) records what Rekor doesn't cover: key-signed models, metadata attestations, domain bindings, key rotations, revocations, trust lists and yanks (a publisher withdrawing a version).
-- **Several independent logs** can run. A model must appear in Rekor or in at least one llmnet log the client trusts before it installs.
+- **Several independent logs** can run. From Phase 2, a model must appear in Rekor or in at least one llmnet log the client trusts before it installs. Until then only keyless signatures are checked against a log (Rekor): key-signed bundles and OpenFace witness signatures install without one.
 - **Witnesses** (independent servers) cosign log checkpoints, so a log can't show different histories to different users.
 - A log can't block a publisher it doesn't like: publishers can use any log, and clients can trust several.
 
@@ -247,7 +248,7 @@ Every model is placed in one of three tiers, and every search result, approval p
 | Tier | What it proves | Who signs | Default for agents |
 | --- | --- | --- | --- |
 | **Publisher-signed** | The model's publisher released exactly these files | The publisher: a Sigstore keyless identity bound to its org, or a key on a trust list | Can install after human approval |
-| **Mirror-attested** | A trusted witness checked that these files match a specific upstream commit (for example, Hugging Face `repo@commit`) | A witness on the user's trust list: an llmnet witness, or OpenFace's witnesses through an adapter | Blocked unless the policy allows `mirror_attested`. Results are flagged |
+| **Mirror-attested** | A trusted witness checked that these files match a specific upstream commit (for example, Hugging Face `repo@commit`) | A witness on the user's trust list: an llmnet witness, or OpenFace's witnesses through an adapter | Can install after human approval. Results are flagged, and a policy can require `publisher_signed` |
 | **Unverified** | Only that the files match their hashes | Nobody trusted | Never installed by agents. A human can override in `any` mode |
 
 - **Same files, many signatures.** A model ID covers only the files, so a publisher signature and several mirror attestations can all point at the same model ID. When a publisher later signs a mirrored model, the model moves up a tier with no re-download.
@@ -331,10 +332,11 @@ The `transport` block is a set of hints only. Integrity always comes from the OM
 
 ### Validation rules
 
-- Both documents must verify against the same signer identity. That identity sets the trust tier: a trusted publisher gives *publisher-signed*, a trusted witness gives *mirror-attested*. It must also appear in Rekor or a trusted llmnet log.
+- Both documents must verify against the same signer identity. That identity sets the trust tier: a trusted publisher gives *publisher-signed*, a trusted witness gives *mirror-attested*. See [Transparency log](#transparency-log) for when the signature must also be logged.
+- **OpenFace models are the exception.** They have neither document, only a witness-signed OpenFace manifest listing every file's SHA-256, the upstream commit and a license. The adapter takes all three from that manifest. The signature covers the license, but the witness doesn't vouch that it is correct.
 - Every file in the OMS `resources` list must match on disk after download. A file present on disk but missing from the list fails the install.
 - `format` must be `safetensors` or `gguf`. Models containing `.bin`, `.pt`, `.pkl`, `.py` or any other executable files are rejected.
-- Only these other files are allowed: `config.json`, `tokenizer.json`, `tokenizer_config.json`, `generation_config.json`, chat templates, `LICENSE` and `README.md`. Each has a size limit.
+- Only data and documentation files may accompany the weights: `.json`, `.txt`, `.md` and `.jinja` files, tokenizer data (`.model`, `.tiktoken`), images, and license, notice, readme and use-policy files. Anything unrecognised is refused. JSON files and safetensors headers are limited to 100 MB.
 - **Derived models** (quantizations, fine-tunes, merges) must set `derived_from` to the parent's model ID. They must also set `transform`, for example `{"tool": "llama.cpp quantize", "version": "b6123", "params": "Q4_K_M"}`, so anyone can rebuild the model and check the result.
 - Chat templates (Jinja) are treated as untrusted. Inference tools must render them in a sandbox, which is a known risk in llama.cpp and transformers.
 - If OMS later adds model-card predicates to its own statement, llmnet will move matching fields there and keep the attestation for the rest.
@@ -415,7 +417,7 @@ A coding agent with a shell runs as the user, so it can do whatever the user can
 An install moves through fixed stages, and any failure stops it with nothing written outside quarantine. A model becomes visible to inference tools only after every check passes.
 
 1. **Resolve.** Name to model ID, through a trusted log entry.
-2. **Policy check.** Trust list, license, size and format against the user's policy. Untrusted means stop, or ask in `warn` mode.
+2. **Policy check.** Trust list, license, size and format against the user's policy. Untrusted means stop.
 3. **Human confirmation**, unless the policy allows an automatic install.
 4. **Fetch into quarantine.** The chosen back end writes into a quarantine directory. Pieces are verified as they arrive (BitTorrent v2 SHA-256 piece hashes, or BLAKE3 for the native back end), and peers that send bad data are banned.
 5. **Assemble and verify.** Every file's SHA-256 must match the OMS bundle, and no extra files may be present. The OMS signature and the metadata attestation are checked again.
@@ -510,7 +512,7 @@ Each gate is a go or no-go review.
 | Phase | Scope | Gate | What takes longest |
 | --- | --- | --- | --- |
 | **0 · Spike** (done) | Interoperate with OpenFace swarms, verify OMS signatures in Go, and build the skeleton of the core and MCP server | A signed model installs from an OpenFace swarm | Getting sigstore-go to verify real OMS bundles, and joining an OpenFace swarm |
-| **1 · Agent MVP** (planning) | MCP server, install pipeline, BitTorrent v2 and web seeds, a static default trust list, and the mirror-attested tier | External security review | Sandboxing and approval prompts across platforms, testing against real multi-GB swarms, and waiting for the external reviewer |
+| **1 · Agent MVP** (in progress) | MCP server, install pipeline, BitTorrent v2 and web seeds, a static default trust list, and the mirror-attested tier | External security review | Sandboxing and approval prompts across platforms, testing against real multi-GB swarms, and waiting for the external reviewer |
 | **2 · Trust** | llmnet log and witnesses, trust and block lists, Rekor checks, and publisher tools | Two independent log operators | Running logs, witnesses and gossip, and finding a second log operator |
 | **3 · Later work** | The [appendix](#appendix-later-work) and an external audit | 1.0 release | Integrating iroh and Arti, the sidecar contract, and testing over Tor |
 

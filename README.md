@@ -2,7 +2,7 @@
 
 > Working name. Status: Phase 0 spike done; Phase 1 (agent MVP) in progress.
 
-An open-source peer-to-peer network for open-weight LLMs. It uses BitTorrent swarms and HTTPS web seeds. A signed transparency log records who published each model. An MCP server lets coding agents search for, verify and, with a person's approval, install models.
+An open-source peer-to-peer network for open-weight LLMs. It uses BitTorrent swarms and HTTPS web seeds. Every model it installs is signed by its publisher or attested by a witness. An MCP server lets coding agents search for, verify and, with a person's approval, install models.
 
 ## Why
 
