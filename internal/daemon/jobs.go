@@ -82,6 +82,7 @@ func self() Caller { return Caller{UID: os.Getuid(), Process: "llmnetd"} }
 type Request struct {
 	Manifest []byte // OpenFace manifest JSON
 	Torrent  []byte // optional .torrent; must match the manifest's infohash
+	Local    bool   // the caller will send the files
 }
 
 // Job is one install request. The fields shown to a person all come from the
@@ -98,16 +99,18 @@ type Job struct {
 	Upstream string `json:"upstream,omitempty"`
 	// Unconfirmed says why Hugging Face could not be asked about the files;
 	// empty means it confirmed them.
-	Unconfirmed string    `json:"unconfirmed,omitempty"`
-	License     string    `json:"license,omitempty"`
-	SizeBytes   int64     `json:"size_bytes"`
-	FileCount   int       `json:"file_count"`
-	Created     time.Time `json:"created"`
-	Expires     time.Time `json:"expires"`
-	Done        int64     `json:"done_bytes"`
-	Total       int64     `json:"total_bytes"`
-	Path        string    `json:"path,omitempty"`
-	Error       string    `json:"error,omitempty"`
+	Unconfirmed string `json:"unconfirmed,omitempty"`
+	// Local says the files come from the user who asked, not the network.
+	Local     bool      `json:"local,omitempty"`
+	License   string    `json:"license,omitempty"`
+	SizeBytes int64     `json:"size_bytes"`
+	FileCount int       `json:"file_count"`
+	Created   time.Time `json:"created"`
+	Expires   time.Time `json:"expires"`
+	Done      int64     `json:"done_bytes"`
+	Total     int64     `json:"total_bytes"`
+	Path      string    `json:"path,omitempty"`
+	Error     string    `json:"error,omitempty"`
 }
 
 // record is what is kept on disk. The signed input is kept rather than the
@@ -158,6 +161,8 @@ type Manager struct {
 	mu      sync.Mutex
 	jobs    map[string]*record
 	cancels map[string]context.CancelFunc // approved jobs that are running
+
+	uploading map[string]bool // local jobs whose files are arriving
 }
 
 var (
@@ -207,7 +212,7 @@ func Open(o Options) (*Manager, error) {
 		}
 	}
 	m := &Manager{opts: o, slot: make(chan struct{}, 1), asks: make(chan string, 64),
-		submitted: map[int][]time.Time{}, prompts: map[string]int{}, confirmed: map[string]bool{}, reads: map[any]time.Time{}, jobs: map[string]*record{}, cancels: map[string]context.CancelFunc{}}
+		submitted: map[int][]time.Time{}, prompts: map[string]int{}, confirmed: map[string]bool{}, reads: map[any]time.Time{}, uploading: map[string]bool{}, jobs: map[string]*record{}, cancels: map[string]context.CancelFunc{}}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	if err := m.load(); err != nil {
 		return nil, err
@@ -241,7 +246,8 @@ func (m *Manager) load() error {
 			return fmt.Errorf("damaged job file %s", p)
 		}
 		m.jobs[r.ID] = r
-		if r.State == StateDownloading || r.State == StateInstalling || r.State == StateRemoving {
+		// A local job that was still receiving waits to be sent its files.
+		if r.State == StateDownloading && !r.Local || r.State == StateInstalling || r.State == StateRemoving {
 			m.start(r.ID)
 		}
 	}
@@ -269,8 +275,8 @@ func (m *Manager) Submit(req Request, c Caller) (Job, error) {
 	}
 
 	return m.add(Job{
-		Unconfirmed: unconfirmed,
-		ModelID:     v.attested.ModelID, Name: v.attested.RepoID, Tier: v.attested.Tier,
+		Unconfirmed: unconfirmed, Local: req.Local,
+		ModelID: v.attested.ModelID, Name: v.attested.RepoID, Tier: v.attested.Tier,
 		Signer: "witness " + v.attested.Witness, Upstream: v.attested.Upstream,
 		License: v.attested.License, SizeBytes: v.size, FileCount: len(v.attested.Files),
 	}, req, c, func() error {
@@ -513,7 +519,7 @@ func (m *Manager) decide(id string, c Caller, action string, change func(*record
 			}
 			if err == nil {
 				*r = next
-				if r.State == StateDownloading || r.State == StateRemoving {
+				if r.State == StateDownloading && !r.Local || r.State == StateRemoving {
 					m.start(r.ID)
 				}
 				return r.Job, nil
@@ -549,6 +555,8 @@ func (m *Manager) Cancel(id string, c Caller) (Job, error) {
 	*r = next
 	if stop := m.cancels[id]; stop != nil {
 		stop()
+	} else if r.Local {
+		os.RemoveAll(m.quarantine(id))
 	}
 	return r.Job, nil
 }
@@ -687,15 +695,18 @@ func (m *Manager) run(ctx context.Context, id string) error {
 	}
 
 	quarantine := m.quarantine(id)
-	dir, err := m.opts.Fetch(ctx, v.source, quarantine, func(done, total int64) {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		if r, ok := m.jobs[id]; ok {
-			r.Done, r.Total = done, total
+	dir := quarantine // where Upload put a local job's files
+	if !r.Local {
+		dir, err = m.opts.Fetch(ctx, v.source, quarantine, func(done, total int64) {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			if r, ok := m.jobs[id]; ok {
+				r.Done, r.Total = done, total
+			}
+		})
+		if err != nil {
+			return unrepeatable(v.attested.Files, fmt.Errorf("download: %w", err))
 		}
-	})
-	if err != nil {
-		return unrepeatable(v.attested.Files, fmt.Errorf("download: %w", err))
 	}
 	// Past this point the job can't be cancelled.
 	cancelled := false

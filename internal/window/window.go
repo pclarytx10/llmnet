@@ -84,6 +84,10 @@ func text(j daemon.Job) string {
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 	line("Code %s", j.Code)
 	line("")
+	if j.Local {
+		line("The files are ones already on this computer, checked against the signature.")
+		line("")
+	}
 	if j.Kind == daemon.KindRemove {
 		line("REMOVE this model from the store. Its files are deleted.")
 		line("")

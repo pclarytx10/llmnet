@@ -16,6 +16,8 @@ service Daemon {
   // RequestRemove records a request to remove an installed model, which also
   // waits for a person's approval.
   rpc RequestRemove(RequestRemoveRequest) returns (Job);
+  // Upload sends the files of an approved local install.
+  rpc Upload(stream UploadRequest) returns (Job);
   rpc GetJob(GetJobRequest) returns (Job);
   rpc ListJobs(ListJobsRequest) returns (ListJobsResponse);
   // InstallStatus sends the job now and on each change, and ends once the job
@@ -30,6 +32,15 @@ service Daemon {
 message RequestInstallRequest {
   bytes manifest = 1; // OpenFace manifest JSON
   bytes torrent = 2; // optional .torrent matching the manifest
+  // Install files the caller already has, sent with Upload once approved,
+  // instead of downloading them.
+  bool local_files = 3;
+}
+
+message UploadRequest {
+  string job_id = 1; // in the first message
+  string path = 2;   // a file of the model; its pieces come together, in order
+  bytes data = 3;
 }
 
 message RequestRemoveRequest {
@@ -95,4 +106,5 @@ message Job {
   string path = 16;
   string error = 17;
   string kind = 18; // empty for an install, "remove" for a removal
+  bool local_files = 19;
 }

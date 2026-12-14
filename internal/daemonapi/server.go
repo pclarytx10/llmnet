@@ -249,7 +249,7 @@ func (s *server) mayStop(ctx context.Context, id string) error {
 }
 
 func (s *server) RequestInstall(ctx context.Context, r *pb.RequestInstallRequest) (*pb.Job, error) {
-	j, err := s.m.Submit(daemon.Request{Manifest: r.Manifest, Torrent: r.Torrent}, caller(ctx))
+	j, err := s.m.Submit(daemon.Request{Manifest: r.Manifest, Torrent: r.Torrent, Local: r.LocalFiles}, caller(ctx))
 	if err != nil {
 		return nil, apiError(err, codes.InvalidArgument)
 	}
@@ -268,6 +268,29 @@ func (s *server) RequestRemove(ctx context.Context, r *pb.RequestRemoveRequest) 
 		log.Printf("request %s to remove %s is waiting: run `%s`", j.Code, j.Name, ApproveCommand(j.ID))
 	}
 	return toProto(j), nil
+}
+
+func (s *server) Upload(stream grpc.ClientStreamingServer[pb.UploadRequest, pb.Job]) error {
+	first, err := stream.Recv()
+	if err != nil {
+		return err
+	}
+	msg := first
+	j, err := s.m.Upload(first.JobId, caller(stream.Context()), func() (string, []byte, error) {
+		m := msg
+		if m == nil {
+			var err error
+			if m, err = stream.Recv(); err != nil {
+				return "", nil, err
+			}
+		}
+		msg = nil
+		return m.Path, m.Data, nil
+	})
+	if err != nil {
+		return apiError(err, codes.InvalidArgument)
+	}
+	return stream.SendAndClose(toProto(j))
 }
 
 func (s *server) GetJob(ctx context.Context, r *pb.GetJobRequest) (*pb.Job, error) {
@@ -384,7 +407,7 @@ func apiError(err error, otherwise codes.Code) error {
 	switch {
 	case errors.Is(err, daemon.ErrNotFound), errors.Is(err, daemon.ErrNotInstalled):
 		code = codes.NotFound
-	case errors.Is(err, daemon.ErrNotPending), errors.Is(err, daemon.ErrMismatch), errors.Is(err, daemon.ErrNotRunning), errors.Is(err, daemon.ErrOtherJob), errors.Is(err, trust.ErrRefused):
+	case errors.Is(err, daemon.ErrNotPending), errors.Is(err, daemon.ErrMismatch), errors.Is(err, daemon.ErrNotRunning), errors.Is(err, daemon.ErrOtherJob), errors.Is(err, daemon.ErrNotAwaiting), errors.Is(err, daemon.ErrNotYours), errors.Is(err, trust.ErrRefused):
 		code = codes.FailedPrecondition
 	case errors.Is(err, authz.ErrRefused):
 		code = codes.PermissionDenied
@@ -422,7 +445,7 @@ func Finished(s pb.Job_State) bool {
 
 func toProto(j daemon.Job) *pb.Job {
 	return &pb.Job{
-		Id: j.ID, Kind: j.Kind, Code: j.Code, State: states[j.State], ModelId: j.ModelID, Name: j.Name,
+		Id: j.ID, LocalFiles: j.Local, Kind: j.Kind, Code: j.Code, State: states[j.State], ModelId: j.ModelID, Name: j.Name,
 		Tier: j.Tier, Signer: j.Signer, Upstream: j.UpstreamLine(), License: j.License,
 		SizeBytes: j.SizeBytes, FileCount: int32(j.FileCount),
 		Created: timestamppb.New(j.Created), Expires: timestamppb.New(j.Expires),

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -716,5 +717,94 @@ func TestRemoveNeedsApproval(t *testing.T) {
 	// And it can be installed again.
 	if again := e.submit(m, e.manifest(nil)); again.State != StatePending {
 		t.Fatal(again.State)
+	}
+}
+
+// pieces feeds Upload a model's files, a few bytes at a time.
+func pieces(files map[string][]byte) func() (string, []byte, error) {
+	type piece struct {
+		path string
+		data []byte
+	}
+	var all []piece
+	for p, b := range files {
+		for len(b) > 3 {
+			all = append(all, piece{p, b[:3]})
+			b = b[3:]
+		}
+		all = append(all, piece{p, b})
+	}
+	return func() (string, []byte, error) {
+		if len(all) == 0 {
+			return "", nil, io.EOF
+		}
+		p := all[0]
+		all = all[1:]
+		return p.path, p.data, nil
+	}
+}
+
+func TestLocalInstall(t *testing.T) {
+	e := newEnv(t)
+	m := e.open()
+	local := func() Job {
+		t.Helper()
+		j, err := m.Submit(Request{Manifest: e.manifest(nil), Local: true}, me)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return j
+	}
+	j := local()
+	if _, err := m.Upload(j.ID, me, pieces(e.files)); !errors.Is(err, ErrNotAwaiting) {
+		t.Fatal("took files before approval:", err)
+	}
+	if _, err := m.Approve(j.ID, j.ModelID, me); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Upload(j.ID, Caller{UID: 999}, pieces(e.files)); !errors.Is(err, ErrNotYours) {
+		t.Fatal("took another user's files:", err)
+	}
+	for name, files := range map[string]map[string][]byte{
+		"unsigned name": {"evil.safetensors": []byte("x")},
+		"too long":      {"config.json": []byte("{}{}")},
+		"outside":       {"../escape": []byte("x")},
+	} {
+		if _, err := m.Upload(j.ID, me, pieces(files)); !errors.Is(err, ErrBadUpload) {
+			t.Fatal(name, err)
+		}
+	}
+	// Half the files leaves it waiting, also across a restart.
+	half := map[string][]byte{"config.json": e.files["config.json"]}
+	if got, err := m.Upload(j.ID, me, pieces(half)); err != nil || got.State != StateDownloading {
+		t.Fatal(got.State, err)
+	}
+	m.Close()
+	m = e.open()
+	if _, err := m.Upload(j.ID, me, pieces(e.files)); err != nil {
+		t.Fatal(err)
+	}
+	if got := wait(t, m, j.ID); got.State != StateInstalled || e.fetches.Load() != 0 {
+		t.Fatal(got.State, got.Error, e.fetches.Load())
+	}
+	if err := e.opts.Store.Verify(j.ModelID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Right length, wrong bytes: nothing is installed.
+	if err := e.opts.Store.Remove(j.ModelID); err != nil {
+		t.Fatal(err)
+	}
+	j = local()
+	m.Approve(j.ID, j.ModelID, me)
+	bad := map[string][]byte{"config.json": []byte("[]"), "model.safetensors": e.files["model.safetensors"]}
+	if _, err := m.Upload(j.ID, me, pieces(bad)); err != nil {
+		t.Fatal(err)
+	}
+	if got := wait(t, m, j.ID); got.State != StateFailed {
+		t.Fatal(got.State)
+	}
+	if _, _, err := e.opts.Store.Path(j.ModelID); err == nil {
+		t.Fatal("installed altered files")
 	}
 }

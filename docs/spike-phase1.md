@@ -159,7 +159,7 @@ followed, then the macOS Authorization Services prompt and the macOS
 standard-mode notification and window, per-user limits (stream 1), and the
 check of witnessed files against Hugging Face before a person is asked
 (stream 8). Still to do: the standard-mode notification on Linux, the polkit
-prompt and migration between modes.
+prompt.
 
 First live run (2026-12-13, macOS, Qwen2.5-0.5B from its OpenFace `.torrent`):
 request, approve at the terminal, installed in under 10 s, and `path --verify`
@@ -193,7 +193,9 @@ Later the same day, on the code with search, policy and the parser sandbox:
       user unit; `llmnet setup --system` prints a root script for the
       `llmnet` user, a system service and `sudo llmnet approve`. Tested on
       Ubuntu 24.04 in an LXD container and on macOS 27.
-- [ ] Migration from standard to higher security, re-verifying every model.
+- [x] Migration from standard to higher security, re-verifying every model:
+      `llmnet migrate`. Each model needs approval, and its files are copied
+      from the old store. Run on Ubuntu 24.04 (2026-12-14), not yet on macOS.
 - [ ] CLI and MCP server become thin clients of the daemon. `llmnet
       install` without a daemon stays available for tests and scripts.
 - [ ] Jobs survive restarts: resume downloads from quarantine, re-verify

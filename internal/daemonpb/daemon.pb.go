@@ -97,13 +97,16 @@ func (x Job_State) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Job_State.Descriptor instead.
 func (Job_State) EnumDescriptor() ([]byte, []int) {
-	return file_llmnet_daemon_v1_daemon_proto_rawDescGZIP(), []int{8, 0}
+	return file_llmnet_daemon_v1_daemon_proto_rawDescGZIP(), []int{9, 0}
 }
 
 type RequestInstallRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Manifest      []byte                 `protobuf:"bytes,1,opt,name=manifest,proto3" json:"manifest,omitempty"` // OpenFace manifest JSON
-	Torrent       []byte                 `protobuf:"bytes,2,opt,name=torrent,proto3" json:"torrent,omitempty"`   // optional .torrent matching the manifest
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Manifest []byte                 `protobuf:"bytes,1,opt,name=manifest,proto3" json:"manifest,omitempty"` // OpenFace manifest JSON
+	Torrent  []byte                 `protobuf:"bytes,2,opt,name=torrent,proto3" json:"torrent,omitempty"`   // optional .torrent matching the manifest
+	// Install files the caller already has, sent with Upload once approved,
+	// instead of downloading them.
+	LocalFiles    bool `protobuf:"varint,3,opt,name=local_files,json=localFiles,proto3" json:"local_files,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -152,6 +155,73 @@ func (x *RequestInstallRequest) GetTorrent() []byte {
 	return nil
 }
 
+func (x *RequestInstallRequest) GetLocalFiles() bool {
+	if x != nil {
+		return x.LocalFiles
+	}
+	return false
+}
+
+type UploadRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"` // in the first message
+	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`                // a file of the model; its pieces come together, in order
+	Data          []byte                 `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UploadRequest) Reset() {
+	*x = UploadRequest{}
+	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UploadRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UploadRequest) ProtoMessage() {}
+
+func (x *UploadRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UploadRequest.ProtoReflect.Descriptor instead.
+func (*UploadRequest) Descriptor() ([]byte, []int) {
+	return file_llmnet_daemon_v1_daemon_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *UploadRequest) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+func (x *UploadRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *UploadRequest) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
 type RequestRemoveRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ModelId       string                 `protobuf:"bytes,1,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
@@ -161,7 +231,7 @@ type RequestRemoveRequest struct {
 
 func (x *RequestRemoveRequest) Reset() {
 	*x = RequestRemoveRequest{}
-	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[1]
+	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -173,7 +243,7 @@ func (x *RequestRemoveRequest) String() string {
 func (*RequestRemoveRequest) ProtoMessage() {}
 
 func (x *RequestRemoveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[1]
+	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -186,7 +256,7 @@ func (x *RequestRemoveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestRemoveRequest.ProtoReflect.Descriptor instead.
 func (*RequestRemoveRequest) Descriptor() ([]byte, []int) {
-	return file_llmnet_daemon_v1_daemon_proto_rawDescGZIP(), []int{1}
+	return file_llmnet_daemon_v1_daemon_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *RequestRemoveRequest) GetModelId() string {
@@ -205,7 +275,7 @@ type GetJobRequest struct {
 
 func (x *GetJobRequest) Reset() {
 	*x = GetJobRequest{}
-	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[2]
+	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -217,7 +287,7 @@ func (x *GetJobRequest) String() string {
 func (*GetJobRequest) ProtoMessage() {}
 
 func (x *GetJobRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[2]
+	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -230,7 +300,7 @@ func (x *GetJobRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetJobRequest.ProtoReflect.Descriptor instead.
 func (*GetJobRequest) Descriptor() ([]byte, []int) {
-	return file_llmnet_daemon_v1_daemon_proto_rawDescGZIP(), []int{2}
+	return file_llmnet_daemon_v1_daemon_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *GetJobRequest) GetJobId() string {
@@ -248,7 +318,7 @@ type ListJobsRequest struct {
 
 func (x *ListJobsRequest) Reset() {
 	*x = ListJobsRequest{}
-	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[3]
+	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -260,7 +330,7 @@ func (x *ListJobsRequest) String() string {
 func (*ListJobsRequest) ProtoMessage() {}
 
 func (x *ListJobsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[3]
+	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -273,7 +343,7 @@ func (x *ListJobsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListJobsRequest.ProtoReflect.Descriptor instead.
 func (*ListJobsRequest) Descriptor() ([]byte, []int) {
-	return file_llmnet_daemon_v1_daemon_proto_rawDescGZIP(), []int{3}
+	return file_llmnet_daemon_v1_daemon_proto_rawDescGZIP(), []int{4}
 }
 
 type ListJobsResponse struct {
@@ -285,7 +355,7 @@ type ListJobsResponse struct {
 
 func (x *ListJobsResponse) Reset() {
 	*x = ListJobsResponse{}
-	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[4]
+	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -297,7 +367,7 @@ func (x *ListJobsResponse) String() string {
 func (*ListJobsResponse) ProtoMessage() {}
 
 func (x *ListJobsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[4]
+	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -310,7 +380,7 @@ func (x *ListJobsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListJobsResponse.ProtoReflect.Descriptor instead.
 func (*ListJobsResponse) Descriptor() ([]byte, []int) {
-	return file_llmnet_daemon_v1_daemon_proto_rawDescGZIP(), []int{4}
+	return file_llmnet_daemon_v1_daemon_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ListJobsResponse) GetJobs() []*Job {
@@ -334,7 +404,7 @@ type ApproveRequest struct {
 
 func (x *ApproveRequest) Reset() {
 	*x = ApproveRequest{}
-	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[5]
+	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -346,7 +416,7 @@ func (x *ApproveRequest) String() string {
 func (*ApproveRequest) ProtoMessage() {}
 
 func (x *ApproveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[5]
+	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -359,7 +429,7 @@ func (x *ApproveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveRequest.ProtoReflect.Descriptor instead.
 func (*ApproveRequest) Descriptor() ([]byte, []int) {
-	return file_llmnet_daemon_v1_daemon_proto_rawDescGZIP(), []int{5}
+	return file_llmnet_daemon_v1_daemon_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ApproveRequest) GetJobId() string {
@@ -392,7 +462,7 @@ type DenyRequest struct {
 
 func (x *DenyRequest) Reset() {
 	*x = DenyRequest{}
-	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[6]
+	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -404,7 +474,7 @@ func (x *DenyRequest) String() string {
 func (*DenyRequest) ProtoMessage() {}
 
 func (x *DenyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[6]
+	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -417,7 +487,7 @@ func (x *DenyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DenyRequest.ProtoReflect.Descriptor instead.
 func (*DenyRequest) Descriptor() ([]byte, []int) {
-	return file_llmnet_daemon_v1_daemon_proto_rawDescGZIP(), []int{6}
+	return file_llmnet_daemon_v1_daemon_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *DenyRequest) GetJobId() string {
@@ -436,7 +506,7 @@ type CancelRequest struct {
 
 func (x *CancelRequest) Reset() {
 	*x = CancelRequest{}
-	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[7]
+	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -448,7 +518,7 @@ func (x *CancelRequest) String() string {
 func (*CancelRequest) ProtoMessage() {}
 
 func (x *CancelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[7]
+	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -461,7 +531,7 @@ func (x *CancelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRequest.ProtoReflect.Descriptor instead.
 func (*CancelRequest) Descriptor() ([]byte, []int) {
-	return file_llmnet_daemon_v1_daemon_proto_rawDescGZIP(), []int{7}
+	return file_llmnet_daemon_v1_daemon_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *CancelRequest) GetJobId() string {
@@ -491,13 +561,14 @@ type Job struct {
 	Path          string                 `protobuf:"bytes,16,opt,name=path,proto3" json:"path,omitempty"`
 	Error         string                 `protobuf:"bytes,17,opt,name=error,proto3" json:"error,omitempty"`
 	Kind          string                 `protobuf:"bytes,18,opt,name=kind,proto3" json:"kind,omitempty"` // empty for an install, "remove" for a removal
+	LocalFiles    bool                   `protobuf:"varint,19,opt,name=local_files,json=localFiles,proto3" json:"local_files,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Job) Reset() {
 	*x = Job{}
-	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[8]
+	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -509,7 +580,7 @@ func (x *Job) String() string {
 func (*Job) ProtoMessage() {}
 
 func (x *Job) ProtoReflect() protoreflect.Message {
-	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[8]
+	mi := &file_llmnet_daemon_v1_daemon_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -522,7 +593,7 @@ func (x *Job) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Job.ProtoReflect.Descriptor instead.
 func (*Job) Descriptor() ([]byte, []int) {
-	return file_llmnet_daemon_v1_daemon_proto_rawDescGZIP(), []int{8}
+	return file_llmnet_daemon_v1_daemon_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Job) GetId() string {
@@ -651,14 +722,27 @@ func (x *Job) GetKind() string {
 	return ""
 }
 
+func (x *Job) GetLocalFiles() bool {
+	if x != nil {
+		return x.LocalFiles
+	}
+	return false
+}
+
 var File_llmnet_daemon_v1_daemon_proto protoreflect.FileDescriptor
 
 const file_llmnet_daemon_v1_daemon_proto_rawDesc = "" +
 	"\n" +
-	"\x1dllmnet/daemon/v1/daemon.proto\x12\x10llmnet.daemon.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"M\n" +
+	"\x1dllmnet/daemon/v1/daemon.proto\x12\x10llmnet.daemon.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"n\n" +
 	"\x15RequestInstallRequest\x12\x1a\n" +
 	"\bmanifest\x18\x01 \x01(\fR\bmanifest\x12\x18\n" +
-	"\atorrent\x18\x02 \x01(\fR\atorrent\"1\n" +
+	"\atorrent\x18\x02 \x01(\fR\atorrent\x12\x1f\n" +
+	"\vlocal_files\x18\x03 \x01(\bR\n" +
+	"localFiles\"N\n" +
+	"\rUploadRequest\x12\x15\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x12\n" +
+	"\x04data\x18\x03 \x01(\fR\x04data\"1\n" +
 	"\x14RequestRemoveRequest\x12\x19\n" +
 	"\bmodel_id\x18\x01 \x01(\tR\amodelId\"&\n" +
 	"\rGetJobRequest\x12\x15\n" +
@@ -673,7 +757,7 @@ const file_llmnet_daemon_v1_daemon_proto_rawDesc = "" +
 	"\vDenyRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"&\n" +
 	"\rCancelRequest\x12\x15\n" +
-	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"\x87\x06\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"\xa8\x06\n" +
 	"\x03Job\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04code\x18\x02 \x01(\tR\x04code\x121\n" +
@@ -697,7 +781,9 @@ const file_llmnet_daemon_v1_daemon_proto_rawDesc = "" +
 	"totalBytes\x12\x12\n" +
 	"\x04path\x18\x10 \x01(\tR\x04path\x12\x14\n" +
 	"\x05error\x18\x11 \x01(\tR\x05error\x12\x12\n" +
-	"\x04kind\x18\x12 \x01(\tR\x04kind\"\xef\x01\n" +
+	"\x04kind\x18\x12 \x01(\tR\x04kind\x12\x1f\n" +
+	"\vlocal_files\x18\x13 \x01(\bR\n" +
+	"localFiles\"\xef\x01\n" +
 	"\x05State\x12\x15\n" +
 	"\x11STATE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16STATE_PENDING_APPROVAL\x10\x01\x12\x15\n" +
@@ -710,10 +796,11 @@ const file_llmnet_daemon_v1_daemon_proto_rawDesc = "" +
 	"\x0fSTATE_CANCELLED\x10\b\x12\x12\n" +
 	"\x0eSTATE_REMOVING\x10\t\x12\x11\n" +
 	"\rSTATE_REMOVED\x10\n" +
-	"2\xce\x04\n" +
+	"2\x92\x05\n" +
 	"\x06Daemon\x12P\n" +
 	"\x0eRequestInstall\x12'.llmnet.daemon.v1.RequestInstallRequest\x1a\x15.llmnet.daemon.v1.Job\x12N\n" +
-	"\rRequestRemove\x12&.llmnet.daemon.v1.RequestRemoveRequest\x1a\x15.llmnet.daemon.v1.Job\x12@\n" +
+	"\rRequestRemove\x12&.llmnet.daemon.v1.RequestRemoveRequest\x1a\x15.llmnet.daemon.v1.Job\x12B\n" +
+	"\x06Upload\x12\x1f.llmnet.daemon.v1.UploadRequest\x1a\x15.llmnet.daemon.v1.Job(\x01\x12@\n" +
 	"\x06GetJob\x12\x1f.llmnet.daemon.v1.GetJobRequest\x1a\x15.llmnet.daemon.v1.Job\x12Q\n" +
 	"\bListJobs\x12!.llmnet.daemon.v1.ListJobsRequest\x1a\".llmnet.daemon.v1.ListJobsResponse\x12I\n" +
 	"\rInstallStatus\x12\x1f.llmnet.daemon.v1.GetJobRequest\x1a\x15.llmnet.daemon.v1.Job0\x01\x12B\n" +
@@ -734,43 +821,46 @@ func file_llmnet_daemon_v1_daemon_proto_rawDescGZIP() []byte {
 }
 
 var file_llmnet_daemon_v1_daemon_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_llmnet_daemon_v1_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_llmnet_daemon_v1_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_llmnet_daemon_v1_daemon_proto_goTypes = []any{
 	(Job_State)(0),                // 0: llmnet.daemon.v1.Job.State
 	(*RequestInstallRequest)(nil), // 1: llmnet.daemon.v1.RequestInstallRequest
-	(*RequestRemoveRequest)(nil),  // 2: llmnet.daemon.v1.RequestRemoveRequest
-	(*GetJobRequest)(nil),         // 3: llmnet.daemon.v1.GetJobRequest
-	(*ListJobsRequest)(nil),       // 4: llmnet.daemon.v1.ListJobsRequest
-	(*ListJobsResponse)(nil),      // 5: llmnet.daemon.v1.ListJobsResponse
-	(*ApproveRequest)(nil),        // 6: llmnet.daemon.v1.ApproveRequest
-	(*DenyRequest)(nil),           // 7: llmnet.daemon.v1.DenyRequest
-	(*CancelRequest)(nil),         // 8: llmnet.daemon.v1.CancelRequest
-	(*Job)(nil),                   // 9: llmnet.daemon.v1.Job
-	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
+	(*UploadRequest)(nil),         // 2: llmnet.daemon.v1.UploadRequest
+	(*RequestRemoveRequest)(nil),  // 3: llmnet.daemon.v1.RequestRemoveRequest
+	(*GetJobRequest)(nil),         // 4: llmnet.daemon.v1.GetJobRequest
+	(*ListJobsRequest)(nil),       // 5: llmnet.daemon.v1.ListJobsRequest
+	(*ListJobsResponse)(nil),      // 6: llmnet.daemon.v1.ListJobsResponse
+	(*ApproveRequest)(nil),        // 7: llmnet.daemon.v1.ApproveRequest
+	(*DenyRequest)(nil),           // 8: llmnet.daemon.v1.DenyRequest
+	(*CancelRequest)(nil),         // 9: llmnet.daemon.v1.CancelRequest
+	(*Job)(nil),                   // 10: llmnet.daemon.v1.Job
+	(*timestamppb.Timestamp)(nil), // 11: google.protobuf.Timestamp
 }
 var file_llmnet_daemon_v1_daemon_proto_depIdxs = []int32{
-	9,  // 0: llmnet.daemon.v1.ListJobsResponse.jobs:type_name -> llmnet.daemon.v1.Job
+	10, // 0: llmnet.daemon.v1.ListJobsResponse.jobs:type_name -> llmnet.daemon.v1.Job
 	0,  // 1: llmnet.daemon.v1.Job.state:type_name -> llmnet.daemon.v1.Job.State
-	10, // 2: llmnet.daemon.v1.Job.created:type_name -> google.protobuf.Timestamp
-	10, // 3: llmnet.daemon.v1.Job.expires:type_name -> google.protobuf.Timestamp
+	11, // 2: llmnet.daemon.v1.Job.created:type_name -> google.protobuf.Timestamp
+	11, // 3: llmnet.daemon.v1.Job.expires:type_name -> google.protobuf.Timestamp
 	1,  // 4: llmnet.daemon.v1.Daemon.RequestInstall:input_type -> llmnet.daemon.v1.RequestInstallRequest
-	2,  // 5: llmnet.daemon.v1.Daemon.RequestRemove:input_type -> llmnet.daemon.v1.RequestRemoveRequest
-	3,  // 6: llmnet.daemon.v1.Daemon.GetJob:input_type -> llmnet.daemon.v1.GetJobRequest
-	4,  // 7: llmnet.daemon.v1.Daemon.ListJobs:input_type -> llmnet.daemon.v1.ListJobsRequest
-	3,  // 8: llmnet.daemon.v1.Daemon.InstallStatus:input_type -> llmnet.daemon.v1.GetJobRequest
-	6,  // 9: llmnet.daemon.v1.Daemon.Approve:input_type -> llmnet.daemon.v1.ApproveRequest
-	7,  // 10: llmnet.daemon.v1.Daemon.Deny:input_type -> llmnet.daemon.v1.DenyRequest
-	8,  // 11: llmnet.daemon.v1.Daemon.Cancel:input_type -> llmnet.daemon.v1.CancelRequest
-	9,  // 12: llmnet.daemon.v1.Daemon.RequestInstall:output_type -> llmnet.daemon.v1.Job
-	9,  // 13: llmnet.daemon.v1.Daemon.RequestRemove:output_type -> llmnet.daemon.v1.Job
-	9,  // 14: llmnet.daemon.v1.Daemon.GetJob:output_type -> llmnet.daemon.v1.Job
-	5,  // 15: llmnet.daemon.v1.Daemon.ListJobs:output_type -> llmnet.daemon.v1.ListJobsResponse
-	9,  // 16: llmnet.daemon.v1.Daemon.InstallStatus:output_type -> llmnet.daemon.v1.Job
-	9,  // 17: llmnet.daemon.v1.Daemon.Approve:output_type -> llmnet.daemon.v1.Job
-	9,  // 18: llmnet.daemon.v1.Daemon.Deny:output_type -> llmnet.daemon.v1.Job
-	9,  // 19: llmnet.daemon.v1.Daemon.Cancel:output_type -> llmnet.daemon.v1.Job
-	12, // [12:20] is the sub-list for method output_type
-	4,  // [4:12] is the sub-list for method input_type
+	3,  // 5: llmnet.daemon.v1.Daemon.RequestRemove:input_type -> llmnet.daemon.v1.RequestRemoveRequest
+	2,  // 6: llmnet.daemon.v1.Daemon.Upload:input_type -> llmnet.daemon.v1.UploadRequest
+	4,  // 7: llmnet.daemon.v1.Daemon.GetJob:input_type -> llmnet.daemon.v1.GetJobRequest
+	5,  // 8: llmnet.daemon.v1.Daemon.ListJobs:input_type -> llmnet.daemon.v1.ListJobsRequest
+	4,  // 9: llmnet.daemon.v1.Daemon.InstallStatus:input_type -> llmnet.daemon.v1.GetJobRequest
+	7,  // 10: llmnet.daemon.v1.Daemon.Approve:input_type -> llmnet.daemon.v1.ApproveRequest
+	8,  // 11: llmnet.daemon.v1.Daemon.Deny:input_type -> llmnet.daemon.v1.DenyRequest
+	9,  // 12: llmnet.daemon.v1.Daemon.Cancel:input_type -> llmnet.daemon.v1.CancelRequest
+	10, // 13: llmnet.daemon.v1.Daemon.RequestInstall:output_type -> llmnet.daemon.v1.Job
+	10, // 14: llmnet.daemon.v1.Daemon.RequestRemove:output_type -> llmnet.daemon.v1.Job
+	10, // 15: llmnet.daemon.v1.Daemon.Upload:output_type -> llmnet.daemon.v1.Job
+	10, // 16: llmnet.daemon.v1.Daemon.GetJob:output_type -> llmnet.daemon.v1.Job
+	6,  // 17: llmnet.daemon.v1.Daemon.ListJobs:output_type -> llmnet.daemon.v1.ListJobsResponse
+	10, // 18: llmnet.daemon.v1.Daemon.InstallStatus:output_type -> llmnet.daemon.v1.Job
+	10, // 19: llmnet.daemon.v1.Daemon.Approve:output_type -> llmnet.daemon.v1.Job
+	10, // 20: llmnet.daemon.v1.Daemon.Deny:output_type -> llmnet.daemon.v1.Job
+	10, // 21: llmnet.daemon.v1.Daemon.Cancel:output_type -> llmnet.daemon.v1.Job
+	13, // [13:22] is the sub-list for method output_type
+	4,  // [4:13] is the sub-list for method input_type
 	4,  // [4:4] is the sub-list for extension type_name
 	4,  // [4:4] is the sub-list for extension extendee
 	0,  // [0:4] is the sub-list for field type_name
@@ -787,7 +877,7 @@ func file_llmnet_daemon_v1_daemon_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_llmnet_daemon_v1_daemon_proto_rawDesc), len(file_llmnet_daemon_v1_daemon_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   9,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -26,6 +26,7 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	Daemon_RequestInstall_FullMethodName = "/llmnet.daemon.v1.Daemon/RequestInstall"
 	Daemon_RequestRemove_FullMethodName  = "/llmnet.daemon.v1.Daemon/RequestRemove"
+	Daemon_Upload_FullMethodName         = "/llmnet.daemon.v1.Daemon/Upload"
 	Daemon_GetJob_FullMethodName         = "/llmnet.daemon.v1.Daemon/GetJob"
 	Daemon_ListJobs_FullMethodName       = "/llmnet.daemon.v1.Daemon/ListJobs"
 	Daemon_InstallStatus_FullMethodName  = "/llmnet.daemon.v1.Daemon/InstallStatus"
@@ -43,6 +44,8 @@ type DaemonClient interface {
 	// RequestRemove records a request to remove an installed model, which also
 	// waits for a person's approval.
 	RequestRemove(ctx context.Context, in *RequestRemoveRequest, opts ...grpc.CallOption) (*Job, error)
+	// Upload sends the files of an approved local install.
+	Upload(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[UploadRequest, Job], error)
 	GetJob(ctx context.Context, in *GetJobRequest, opts ...grpc.CallOption) (*Job, error)
 	ListJobs(ctx context.Context, in *ListJobsRequest, opts ...grpc.CallOption) (*ListJobsResponse, error)
 	// InstallStatus sends the job now and on each change, and ends once the job
@@ -82,6 +85,19 @@ func (c *daemonClient) RequestRemove(ctx context.Context, in *RequestRemoveReque
 	return out, nil
 }
 
+func (c *daemonClient) Upload(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[UploadRequest, Job], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &Daemon_ServiceDesc.Streams[0], Daemon_Upload_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[UploadRequest, Job]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Daemon_UploadClient = grpc.ClientStreamingClient[UploadRequest, Job]
+
 func (c *daemonClient) GetJob(ctx context.Context, in *GetJobRequest, opts ...grpc.CallOption) (*Job, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Job)
@@ -104,7 +120,7 @@ func (c *daemonClient) ListJobs(ctx context.Context, in *ListJobsRequest, opts .
 
 func (c *daemonClient) InstallStatus(ctx context.Context, in *GetJobRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[Job], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &Daemon_ServiceDesc.Streams[0], Daemon_InstallStatus_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &Daemon_ServiceDesc.Streams[1], Daemon_InstallStatus_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -160,6 +176,8 @@ type DaemonServer interface {
 	// RequestRemove records a request to remove an installed model, which also
 	// waits for a person's approval.
 	RequestRemove(context.Context, *RequestRemoveRequest) (*Job, error)
+	// Upload sends the files of an approved local install.
+	Upload(grpc.ClientStreamingServer[UploadRequest, Job]) error
 	GetJob(context.Context, *GetJobRequest) (*Job, error)
 	ListJobs(context.Context, *ListJobsRequest) (*ListJobsResponse, error)
 	// InstallStatus sends the job now and on each change, and ends once the job
@@ -184,6 +202,9 @@ func (UnimplementedDaemonServer) RequestInstall(context.Context, *RequestInstall
 }
 func (UnimplementedDaemonServer) RequestRemove(context.Context, *RequestRemoveRequest) (*Job, error) {
 	return nil, status.Error(codes.Unimplemented, "method RequestRemove not implemented")
+}
+func (UnimplementedDaemonServer) Upload(grpc.ClientStreamingServer[UploadRequest, Job]) error {
+	return status.Error(codes.Unimplemented, "method Upload not implemented")
 }
 func (UnimplementedDaemonServer) GetJob(context.Context, *GetJobRequest) (*Job, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetJob not implemented")
@@ -259,6 +280,13 @@ func _Daemon_RequestRemove_Handler(srv interface{}, ctx context.Context, dec fun
 	}
 	return interceptor(ctx, in, info, handler)
 }
+
+func _Daemon_Upload_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(DaemonServer).Upload(&grpc.GenericServerStream[UploadRequest, Job]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Daemon_UploadServer = grpc.ClientStreamingServer[UploadRequest, Job]
 
 func _Daemon_GetJob_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetJobRequest)
@@ -398,6 +426,11 @@ var Daemon_ServiceDesc = grpc.ServiceDesc{
 		},
 	},
 	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "Upload",
+			Handler:       _Daemon_Upload_Handler,
+			ClientStreams: true,
+		},
 		{
 			StreamName:    "InstallStatus",
 			Handler:       _Daemon_InstallStatus_Handler,
