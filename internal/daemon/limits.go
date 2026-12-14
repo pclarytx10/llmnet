@@ -3,6 +3,8 @@ package daemon
 import (
 	"errors"
 	"time"
+
+	"github.com/pclarytx10/llmnet/internal/store"
 )
 
 // Limits are per uid, the only thing about a caller that the daemon can rely
@@ -41,6 +43,23 @@ func (m *Manager) underRate(uid int) error {
 	}
 	m.submitted[uid] = append(recent, now)
 	return nil
+}
+
+// Models lists what is installed, and notes who asked.
+func (m *Manager) Models(c Caller) ([]store.Receipt, error) {
+	m.Read("list_models", "", c)
+	return m.opts.Store.List()
+}
+
+// Model is one installed model's directory and receipt.
+func (m *Manager) Model(id string, c Caller) (string, *store.Receipt, error) {
+	dir, r, err := m.opts.Store.Path(id)
+	what := "get_model"
+	if err == nil {
+		what += " " + r.ModelID
+	}
+	m.Read(what, "", c)
+	return dir, r, err
 }
 
 // Read notes in the audit log that a caller looked at jobs: what it called,

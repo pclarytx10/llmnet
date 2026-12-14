@@ -19,6 +19,10 @@ service Daemon {
   // Upload sends the files of an approved local install.
   rpc Upload(stream UploadRequest) returns (Job);
   rpc GetJob(GetJobRequest) returns (Job);
+  // ListModels and GetModel are what is installed. Clients check the files
+  // themselves.
+  rpc ListModels(ListModelsRequest) returns (ListModelsResponse);
+  rpc GetModel(GetModelRequest) returns (Model);
   rpc ListJobs(ListJobsRequest) returns (ListJobsResponse);
   // InstallStatus sends the job now and on each change, and ends once the job
   // is finished.
@@ -49,6 +53,21 @@ message RequestRemoveRequest {
 
 message GetJobRequest {
   string job_id = 1;
+}
+
+message ListModelsRequest {}
+
+message ListModelsResponse {
+  repeated bytes receipts = 1; // each a receipt as JSON, newest first
+}
+
+message GetModelRequest {
+  string model_id = 1;
+}
+
+message Model {
+  string path = 1;
+  bytes receipt = 2; // JSON
 }
 
 message ListJobsRequest {}

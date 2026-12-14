@@ -15,6 +15,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/pclarytx10/llmnet/internal/daemonapi"
+	"github.com/pclarytx10/llmnet/internal/installed"
 	"github.com/pclarytx10/llmnet/internal/modelid"
 	"github.com/pclarytx10/llmnet/internal/netcheck"
 	"github.com/pclarytx10/llmnet/internal/oms"
@@ -387,13 +389,9 @@ func openStore() (*store.Store, error) {
 }
 
 func listInstalledTool(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, ListInstalledOutput, error) {
-	s, err := openStore()
+	list, err := installed.Source(daemonapi.ClientMCP).List(ctx)
 	if err != nil {
-		return nil, ListInstalledOutput{}, err
-	}
-	list, err := s.List()
-	if err != nil {
-		return nil, ListInstalledOutput{}, err
+		return nil, ListInstalledOutput{}, errors.New(fence(err.Error()))
 	}
 	out := ListInstalledOutput{Models: []InstalledModel{}}
 	for _, r := range list {
@@ -413,15 +411,11 @@ type GetModelPathOutput struct {
 }
 
 func getModelPathTool(ctx context.Context, _ *mcp.CallToolRequest, in GetModelPathInput) (*mcp.CallToolResult, GetModelPathOutput, error) {
-	s, err := openStore()
+	p, r, err := installed.Source(daemonapi.ClientMCP).Path(ctx, in.ModelID)
 	if err != nil {
-		return nil, GetModelPathOutput{Run: []Runtime{}}, err
+		return nil, GetModelPathOutput{Run: []Runtime{}}, errors.New(fence(err.Error()))
 	}
-	p, r, err := s.Path(in.ModelID)
-	if err != nil {
-		return nil, GetModelPathOutput{Run: []Runtime{}}, err
-	}
-	if err := s.Verify(in.ModelID); err != nil {
+	if err := store.VerifyDir(p, r); err != nil {
 		return nil, GetModelPathOutput{Run: []Runtime{}}, errors.New("installed files changed since install; ask the user to run `llmnet path --verify` to see how")
 	}
 	return nil, GetModelPathOutput{Path: p, Tier: r.Tier, Run: runtimes(p, r.Files)}, nil

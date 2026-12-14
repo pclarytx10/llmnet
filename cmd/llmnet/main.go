@@ -15,7 +15,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/pclarytx10/llmnet/internal/daemonapi"
 	"github.com/pclarytx10/llmnet/internal/fetch"
+	"github.com/pclarytx10/llmnet/internal/installed"
 	"github.com/pclarytx10/llmnet/internal/mcpserver"
 	"github.com/pclarytx10/llmnet/internal/modelid"
 	"github.com/pclarytx10/llmnet/internal/netcheck"
@@ -109,9 +111,9 @@ func main() {
 	case "status":
 		err = cmdStatus(ctx, os.Args[2:])
 	case "list":
-		err = cmdList()
+		err = cmdList(ctx)
 	case "path":
-		err = cmdPath(os.Args[2:])
+		err = cmdPath(ctx, os.Args[2:])
 	case "fetch":
 		err = cmdFetch(ctx, os.Args[2:])
 	case "netcheck":
@@ -432,12 +434,8 @@ func confirm(prompt string) bool {
 	return a == "y" || a == "yes"
 }
 
-func cmdList() error {
-	s, err := openStore()
-	if err != nil {
-		return err
-	}
-	list, err := s.List()
+func cmdList(ctx context.Context) error {
+	list, err := installed.Source(daemonapi.ClientCLI).List(ctx)
 	if err != nil {
 		return err
 	}
@@ -455,23 +453,19 @@ func cmdList() error {
 	return printJSON(rows)
 }
 
-func cmdPath(args []string) error {
+func cmdPath(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("path", flag.ExitOnError)
 	verify := fs.Bool("verify", false, "re-hash the installed files against the receipt")
 	fs.Parse(args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("usage: llmnet path [--verify] <model-id>")
 	}
-	s, err := openStore()
-	if err != nil {
-		return err
-	}
-	p, _, err := s.Path(fs.Arg(0))
+	p, r, err := installed.Source(daemonapi.ClientCLI).Path(ctx, fs.Arg(0))
 	if err != nil {
 		return err
 	}
 	if *verify {
-		if err := s.Verify(fs.Arg(0)); err != nil {
+		if err := store.VerifyDir(p, r); err != nil {
 			return fmt.Errorf("installed files changed: %w", err)
 		}
 		fmt.Fprintln(os.Stderr, "verified")

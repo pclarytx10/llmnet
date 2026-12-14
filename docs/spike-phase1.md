@@ -196,8 +196,11 @@ Later the same day, on the code with search, policy and the parser sandbox:
 - [x] Migration from standard to higher security, re-verifying every model:
       `llmnet migrate`. Each model needs approval, and its files are copied
       from the old store. Run on Ubuntu 24.04 (2026-12-14), not yet on macOS.
-- [ ] CLI and MCP server become thin clients of the daemon. `llmnet
+- [x] CLI and MCP server become thin clients of the daemon. `llmnet
       install` without a daemon stays available for tests and scripts.
+      Installs, removals and reads of what is installed go through it; with no
+      daemon, reads go to the store. Verification and catalog search stay in
+      the client.
 - [x] Jobs survive restarts: resume downloads from quarantine, re-verify
       before promoting. Done: jobs are persisted, approved ones are verified
       again and resumed, and finished pieces in quarantine are not downloaded
@@ -208,7 +211,8 @@ Later the same day, on the code with search, policy and the parser sandbox:
       within a minute once) with uid, process and client; the MCP server logs
       every tool call with the client's name to `mcp-calls.jsonl`. Limits per
       uid: 3 waiting requests, 20 new ones an hour, 3 approval dialogs per
-      job. Not yet: `llmnet` commands that don't use the daemon.
+      job. Not yet: `llmnet` commands that don't use the daemon, such as `verify` and
+      `search`.
 
 ### 2. Approval and policy
 

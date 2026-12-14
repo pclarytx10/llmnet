@@ -316,6 +316,11 @@ func (s *Store) Verify(id string) error {
 	if err != nil {
 		return err
 	}
+	return VerifyDir(dir, r)
+}
+
+// VerifyDir re-hashes the files in dir against a receipt.
+func VerifyDir(dir string, r *Receipt) error {
 	files, err := modelid.HashDir(dir, nil)
 	if err != nil {
 		return err
