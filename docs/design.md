@@ -85,6 +85,8 @@ Status and star counts were checked on GitHub on 2026-12-13. The other details c
 
 ## Threat model
 
+*What Phase 1 built changes parts of this; see the [MVP threat model](threat-model.md).*
+
 The most likely serious attack is a malicious or backdoored model that an agent installs on a developer's machine. Network surveillance is real, but it ranks second.
 
 ### Adversaries
