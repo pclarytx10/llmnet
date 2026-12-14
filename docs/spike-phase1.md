@@ -302,8 +302,9 @@ Later the same day, on the code with search, policy and the parser sandbox:
       Five published models passed (2026-12-14), three of them GGUF.
 - [x] Go fuzz targets for the weight, manifest, bundle, policy and catalog
       parsers, run briefly in CI.
-- [ ] Store: reflink or hard link from quarantine where the filesystem
-      allows, dedupe whole files across models.
+- [x] Store: files are moved from quarantine, not copied, where the
+      filesystem allows, and identical files of 1 MiB or more are hard-linked
+      across models after the older copy is re-hashed.
 
 ### 7. Transport
 
