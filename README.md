@@ -1,8 +1,8 @@
 # llmnet
 
-> Working name. Status: Phase 0 spike done; Phase 1 (agent MVP) in planning.
+> Working name. Status: Phase 0 spike done; Phase 1 (agent MVP) in progress.
 
-An open-source peer-to-peer network for open-weight LLMs. It uses BitTorrent-style swarming and post-quantum encryption, and Tor-based anonymity is optional. A signed transparency log records who published each model. An MCP server lets coding agents search for, verify and, with a person's approval, install models.
+An open-source peer-to-peer network for open-weight LLMs. It uses BitTorrent swarms and HTTPS web seeds. A signed transparency log records who published each model. An MCP server lets coding agents search for, verify and, with a person's approval, install models.
 
 ## Why
 
@@ -30,25 +30,27 @@ Coding agents increasingly set up their own tools, and a local model is one of t
 - **An answer to "where did this model come from?"** `inspect_model` shows the publisher or witness, the upstream commit and the trust path. That is what a security or compliance review asks for.
 - **Safer autonomy.** You can let an agent manage models without watching it: a policy file decides what it may install on its own (for example, publisher-signed Apache-2.0 models under 10 GB), and everything else waits for you.
 - **Works when the hub doesn't.** Hub outages, rate limits, regional blocks and corporate filters stop a shell download. llmnet falls back to other sources, and `check_network` tells you when something on the network is blocking or intercepting traffic.
-- **Searches stay on your machine.** The catalog is downloaded and searched locally, so what you look for isn't sent anywhere. Private download mode can also hide your IP address from peers.
+- **Searches stay on your machine.** The catalog is downloaded and searched locally, so what you look for isn't sent anywhere.
 
 ### What it can't promise
 
 - **Bad weights.** A signature proves who published the files, not that the model behaves well. A backdoored model signed by its publisher still installs.
 - **An agent with your full privileges.** In the default mode an agent that has a shell as you could bypass the prompt, just as it could run `ollama pull`. The opt-in higher-security mode runs llmnet as its own OS user to close that gap; nothing helps against an agent with root.
 - **Swarm speed today.** In Phase 0 tests, OpenFace's web seed delivered nearly all of an 8 GB model (in about two minutes); peers added little. The peer-to-peer gains grow as people seed.
+- **Anonymity.** Peers, trackers and web seed hosts see your IP address when you download. Anonymous modes are [later work](docs/design.md#appendix-later-work).
 
 ### Status of these features
 
-Phase 0 built the verification, OpenFace interop, fetching, quarantine and read-only store, and read-only MCP tools (`verify_model`, `list_installed`, `get_model_path`, `check_network`). Phase 1 has added a daemon, terminal approval, catalog search, `install_model`, a policy file, a parser sandbox and an audit log; the desktop prompt and `check_fit` are still to come: see [docs/spike-phase1.md](docs/spike-phase1.md).
+Phase 0 built the verification, OpenFace interop, fetching, quarantine and read-only store, and read-only MCP tools (`verify_model`, `list_installed`, `get_model_path`, `check_network`). Phase 1 has added a daemon, approval in a terminal or (on macOS) a window, catalog search, `inspect_model`, `check_fit`, `install_model`, removal, a policy file, a parser sandbox and an audit log: see [docs/spike-phase1.md](docs/spike-phase1.md) for what is left.
 
 ## Goals
 
 - **Agent-native (the core).** An MCP interface for search, inspection, fit checks, installs and verification. A human confirms every install.
 - **Distributed hosting.** No single operator can take down or alter a model.
 - **Verifiable integrity.** Every byte is checked against a content hash. Every model is tied to a signed publisher and its upstream source.
-- **Modern encryption.** Every peer connection is authenticated and encrypted, with hybrid post-quantum key exchange.
-- **Optional anonymity.** Download, and optionally seed, without revealing your IP address.
+- **Modern encryption.** Connections llmnet controls (logs, catalogs and web seeds) use TLS 1.3 with hybrid post-quantum key exchange. BitTorrent traffic is only obfuscated, so integrity never depends on the link.
+
+A native transport with chunk dedupe, Tor anonymity and Nostr gossip are not goals of the MVP. They are [later work](docs/design.md#appendix-later-work).
 
 ### Non-goals
 
@@ -60,11 +62,10 @@ Full design: [docs/design.md](docs/design.md), covering the threat model, manife
 
 | Layer | Choice |
 | --- | --- |
-| Transport | Pluggable and untrusted. BitTorrent v2 is built in and joins existing swarms, including OpenFace's. An optional Rust sidecar (iroh QUIC, BLAKE3) adds post-quantum encryption, chunk dedupe and Tor |
-| Content | Only safetensors and GGUF files. Whole-file dedupe on BitTorrent, chunk-level dedupe on the native back end |
+| Transport | Pluggable and untrusted. BitTorrent v2 is built in and joins existing swarms, including OpenFace's. HTTPS web seeds are the fallback |
+| Content | Only safetensors and GGUF files, deduplicated by whole file |
 | Signing | [OpenSSF Model Signing](https://github.com/sigstore/model-transparency) bundles (Sigstore keyless or key-based), plus a signed in-toto attestation for license, provenance and transport hints |
 | Crypto | TLS 1.3 with X25519 + ML-KEM-768 key exchange wherever llmnet controls the link. Integrity never depends on the link |
-| Anonymity | Three modes: standard, private download, and full onion (seeders also hidden). Tor runs through Arti |
 | Registry | Sigstore Rekor for keyless signatures, plus an append-only llmnet log with witnesses for everything else. |
 | Trust | Three tiers: publisher-signed, mirror-attested (a trusted witness checked the files against an upstream commit) and unverified. Signed trust lists and block lists that each user subscribes to set which signers count |
 | Agents | Local-only MCP server that returns typed data and never raw model cards. Installs need a human's approval |
@@ -74,16 +75,17 @@ Full design: [docs/design.md](docs/design.md), covering the threat model, manife
 Coding agent ──► MCP server ──► llmnet core (Go)
                                   │  resolver + policy ──► Rekor, llmnet logs, trust lists
                                   │  fetch broker ──► BitTorrent v2 (built in) ──► swarms, incl. OpenFace
-                                  │               ├─► native sidecar (Rust, optional) ──► iroh peers, Tor
                                   │               └─► HTTPS web seeds
                                   │  install pipeline (quarantine, verify, sandbox)
                                   └► model store ──► llama.cpp / vLLM / Ollama
                      human approval ◄┘
 ```
 
-## MCP tools (planned)
+## MCP tools
 
 `search_models` · `inspect_model` · `check_fit` · `install_model` · `install_status` · `verify_model` · `list_installed` · `get_model_path` · `remove_model` · `check_network`
+
+`model_id` and `verify_openface_model` are also provided. Tools that take a path read only the model store and folders you name with `llmnet mcp --allow-dir`, and `check_network` checks only the services llmnet depends on.
 
 ## Status
 
@@ -111,18 +113,18 @@ What the daemon may install is set by `~/.config/llmnet/policy.toml` (`min_tier`
 | **0 · Spike** (done) | Interoperate with OpenFace swarms, verify OMS signatures in Go, and build the skeleton of the core and MCP server | A signed model installs from an OpenFace swarm | Getting sigstore-go to verify real OMS bundles, and joining an OpenFace swarm |
 | **1 · Agent MVP** (in progress) | MCP server, install pipeline, BitTorrent v2 and web seeds, a static default trust list, and the mirror-attested tier | External security review | Sandboxing and approval prompts across platforms, testing against real multi-GB swarms, and waiting for the external reviewer |
 | **2 · Trust** | llmnet log and witnesses, trust and block lists, Rekor checks, and publisher tools | Two independent log operators | Running logs, witnesses and gossip, and finding a second log operator |
-| **3 · Native** | The Rust sidecar (iroh), chunk dedupe, Tor modes and an external audit | 1.0 release | Integrating iroh and Arti, the sidecar contract, and testing over Tor |
+| **3 · Later work** | The [appendix](docs/design.md#appendix-later-work) items and an external audit | 1.0 release | Integrating iroh and Arti, the sidecar contract, and testing over Tor |
 
 Coding agents speed up the parts that are mostly writing code: the MCP tools, CLI, signature checks, parsers, tests and fuzzing. They don't shorten the waiting: downloading real models over real swarms, cross-platform sandbox quirks, external security reviews, and coordinating with OpenFace and log operators.
 
-**Help wanted.** llmnet is looking for contributors, especially people with experience in Go, BitTorrent, Sigstore and supply-chain security, sandboxing, or Rust networking (iroh, Arti). It also needs **external security reviewers** for the install pipeline, the parser sandbox and the MCP server before the MVP is announced, and independent operators for logs and witnesses in Phase 2. To get involved, open an issue or a discussion.
+**Help wanted.** llmnet is looking for contributors, especially people with experience in Go, BitTorrent, Sigstore and supply-chain security, or sandboxing. It also needs **external security reviewers** for the install pipeline, the parser sandbox and the MCP server before the MVP is announced, and independent operators for logs and witnesses in Phase 2. To get involved, open an issue or a discussion.
 
 ## Related projects
 
 - **[OpenFace](https://github.com/openface-ai/openface)** shares model archives over BitTorrent v2 and web seeds. It overlaps most with llmnet, and we may build on it.
 - **[llama.garden](https://www.reddit.com/r/LocalLLaMA/comments/1v2glcx/torrents_arrived/)** publishes torrents pinned to Hugging Face commits.
 - **[sigstore/model-transparency](https://github.com/sigstore/model-transparency)** is OpenSSF's model-signing library. llmnet uses its signature format.
-- **[iroh-blobs](https://docs.iroh.computer/protocols/blobs.md)** is the candidate transport, with BLAKE3 verified streaming.
+- **[iroh-blobs](https://docs.iroh.computer/protocols/blobs.md)** provides BLAKE3 verified streaming, and is the candidate for a later native transport.
 - **[DeHug](https://pypi.org/project/dehug/)** pairs IPFS storage with a smart-contract registry.
 - **[ollama-mcp](https://github.com/rawveg/ollama-mcp)** lets agents manage models through a central hub.
 
@@ -132,10 +134,9 @@ None of these combines P2P distribution with signed provenance and agent install
 
 Hashes and signatures prove *who* published a model and that the bytes weren't changed. They do **not** prove that the weights are free of backdoors. Rely on publisher trust, provenance back to a source you trust, and outside evaluations.
 
-## Stack (planned)
+## Stack
 
 - **Go core:** anacrolix/torrent, sigstore-go, in-toto-golang and the official MCP Go SDK.
-- **Rust sidecar (optional transport):** iroh, arti-client and blake3, connected to the core over gRPC on a socket pair the core passes in at launch (no socket file).
 
 ## License
 

@@ -4,7 +4,7 @@ Status: draft · December 2026
 
 ## Summary
 
-This is an open-source peer-to-peer network that distributes open-weight LLMs. It uses BitTorrent-style swarming and post-quantum encryption, and Tor-based anonymity is optional. Instead of a blockchain, a signed transparency log records who published what. An MCP server lets coding agents search for, verify and (with a person's approval) install models.
+This is an open-source peer-to-peer network that distributes open-weight LLMs. It uses BitTorrent swarms and HTTPS web seeds. Instead of a blockchain, a signed transparency log records who published what. An MCP server lets coding agents search for, verify and (with a person's approval) install models. A native transport, chunk dedupe, Tor anonymity and Nostr gossip come later, and are described in the [appendix](#appendix-later-work).
 
 The central design bet: **agent-safe installs are the product.** Peer-to-peer distribution of model weights already exists (see [Related projects](#related-projects)), and model signing already has a standard (OpenSSF Model Signing). No existing MCP server downloads models peer-to-peer or checks who published them. llmnet's main contribution is the layer between a coding agent and a swarm of strangers: publisher verification, trust policy and human-approved installs.
 
@@ -13,9 +13,8 @@ The central design bet: **agent-safe installs are the product.** Peer-to-peer di
 1. **Agent-native access.** A coding agent can search, inspect, verify and install models through MCP, with a human confirming installs. This is llmnet's main differentiator.
 2. **Verifiable provenance.** Every model is signed in the [OpenSSF Model Signing](https://github.com/sigstore/model-transparency) (OMS) format and tied to a publisher identity and its upstream source. Every byte is checked against a content hash.
 3. **Distributed hosting.** No single operator can take down or alter a model. Any peer can seed.
-4. **Modern encryption.** Connections that llmnet controls (the native back end, logs, catalogs and web seeds) use TLS 1.3 with post-quantum hybrid key exchange. Integrity never depends on link encryption.
-5. **Optional anonymity.** A user can download, and optionally seed, without revealing their IP address to peers or trackers.
-6. **Reasonable throughput.** Downloads of 5–400 GB models finish in roughly the time a direct mirror would take, when anonymity is off.
+4. **Modern encryption.** Connections that llmnet controls (logs, catalogs and web seeds) use TLS 1.3 with post-quantum hybrid key exchange. Integrity never depends on link encryption.
+5. **Reasonable throughput.** Downloads of 5–400 GB models finish in roughly the time a direct mirror would take.
 
 ## Non-goals
 
@@ -40,7 +39,7 @@ Today almost all open-weight models come from one place, the Hugging Face Hub. T
 | Tor / Arti | Onion routing; Arti is the Rust implementation | Anonymous transport |
 | Petals, Bittensor, Filecoin | Distributed inference, incentive networks, paid storage | Mostly lessons on what incentives cost |
 
-What's new here is the combination of three things: chunk-level deduplication across model variants, a trust layer that records provenance, and an MCP interface safe enough to hand to an autonomous agent.
+What's new here is the combination of two things: a trust layer that records provenance, and an MCP interface safe enough to hand to an autonomous agent.
 
 ## Related projects
 
@@ -108,15 +107,14 @@ The most likely serious attack is a malicious or backdoored model that an agent 
 - **Integrity.** Users get exactly the bytes the publisher signed. Defended by content hashes, signatures and the transparency log.
 - **Authenticity and provenance.** Who published this, and which upstream commit it came from. Defended by publisher keys and provenance fields in the manifest.
 - **Host safety.** Installing a model never runs code. Defended by the install pipeline and file-format allowlist.
-- **Confidentiality of traffic.** The native back end and all HTTPS traffic are encrypted. BitTorrent traffic is only obfuscated. The client says so plainly, and the anonymous modes never use BitTorrent.
-- **Downloader anonymity.** Available only in anonymous mode, and only against observers and peers. It does not hold against a global passive adversary.
+- **Confidentiality of traffic.** HTTPS traffic is encrypted. BitTorrent traffic is only obfuscated, and the client says so plainly.
 - **Availability.** Defended by swarming, multiple seeders and HTTP web seeds.
 
 ### Explicit limits
 
 - **Backdoored weights cannot be detected by hashing.** A signature proves who published a model, not that the model is safe. Trust lists and provenance are the defence.
 - **Seeders in clearnet mode are visible.** Users must opt in to seeding, and the client must say this clearly.
-- **Tor does not defeat traffic correlation** by an adversary who watches both ends.
+- **No anonymity yet.** Peers, trackers and web seed hosts see the IP address of anyone downloading or seeding. Anonymous modes are [later work](#anonymity).
 
 ## Architecture overview
 
@@ -136,13 +134,11 @@ flowchart TB
 
     subgraph backends["Transport back ends (untrusted)"]
         bt["BitTorrent v2<br/>Go, built in<br/>anacrolix/torrent"]
-        native["Native sidecar<br/>Rust, optional<br/>iroh QUIC, BLAKE3, Arti"]
         web["HTTPS web seeds<br/>Go, built in"]
     end
 
-    broker --> bt & native & web
+    broker --> bt & web
     bt --> swarms["BitTorrent swarms<br/>(including OpenFace)"]
-    native --> peers["Native peers<br/>clearnet or Tor"]
     web --> hf["Upstream mirrors<br/>(e.g. Hugging Face)"]
     resolver --> logs["Rekor, llmnet logs,<br/>trust lists"]
     pipeline -- "install?" --> approval["Human approval<br/>OS prompt, outside<br/>the agent's reach"]
@@ -155,24 +151,19 @@ The install pipeline is highlighted because it is where untrusted bytes become f
 
 ## Transport back ends
 
-llmnet doesn't depend on any single transport. The core asks a back end for files by SHA-256 and checks everything that comes back. BitTorrent v2 is the default and joins existing swarms, including OpenFace's. A native Rust sidecar is optional and adds post-quantum encryption, chunk dedupe and Tor. HTTPS web seeds are the fallback.
+llmnet doesn't depend on any single transport. The core asks a back end for files by SHA-256 and checks everything that comes back. BitTorrent v2 is the default and joins existing swarms, including OpenFace's. HTTPS web seeds are the fallback. A [native back end](#native-back-end-rust-sidecar) can be added later.
 
 | Back end | Language | Role | Strengths | Limits |
 | --- | --- | --- | --- | --- |
 | BitTorrent v2 (default) | Go, built in ([anacrolix/torrent](https://github.com/anacrolix/torrent)) | MVP transport | Joins existing swarms, including OpenFace's. Mature DHT, hybrid v1+v2 torrents, web seeds | BitTorrent only obfuscates traffic, it doesn't really encrypt it. Not safe over Tor. Dedupes whole files only |
-| Native (optional) | Rust sidecar ([iroh](https://github.com/n0-computer/iroh), Arti) | Privacy and efficiency | QUIC with TLS 1.3 and post-quantum hybrid key exchange. BLAKE3 verified streaming. Chunk dedupe. Tor | A new swarm that starts with few seeders |
 | HTTPS web seeds | Go, built in | Bootstrap and fallback | Works with zero peers. Can use upstream Hugging Face URLs | Centralized. The host sees who downloads |
 
 ### Back-end interface
 
-- **Request.** The core sends a list of files (path, size, SHA-256) plus hints from the metadata attestation: the BitTorrent v2 infohash, BLAKE3 roots and web seeds. It also sends a quarantine directory, bandwidth limits and the anonymity mode.
+- **Request.** The core sends a list of files (path, size, SHA-256) plus hints from the metadata attestation: the BitTorrent v2 infohash and web seeds. It also sends a quarantine directory and bandwidth limits.
 - **Response.** Progress events, file-complete events and peer statistics. A back end never makes a trust decision.
 - **Seeding.** The core tells each back end which verified files it may serve.
-- **Plug-in boundary.** Built-in back ends implement a Go interface. The Rust sidecar, and any third-party back end, implements the same contract as a gRPC service defined in a versioned `.proto` file. The core starts and supervises it, under three rules:
-  - **No socket file.** The core creates a connected socket pair and passes one end to the sidecar at launch. Nothing listens at a filesystem path, so another local process, such as a coding agent running as the same user, can't connect to the sidecar and get around the core's policy. On Windows the core passes an inherited handle the same way.
-  - **Control only.** gRPC carries requests, progress and events. The sidecar writes file bytes straight into the quarantine directory, so model data never streams through gRPC and its message-size limits don't apply.
-  - **Pinned and scanned.** grpc-go, tonic and prost versions are pinned, and `govulncheck` and `cargo-audit` run on both sides in CI.
-- **Isolation.** The sidecar runs as its own process with its own sandbox profile: network access, and write access only to the quarantine directory.
+- **Plug-in boundary.** Built-in back ends implement a Go interface.
 - **Verification.** The core re-hashes every file after a back end finishes, whichever back end delivered it.
 
 ### BitTorrent v2 back end
@@ -180,20 +171,11 @@ llmnet doesn't depend on any single transport. The core asks a back end for file
 - Built on anacrolix/torrent: hybrid v1+v2 (BEP 52), Mainline DHT, BEP 19 web seeds, trackers and uTP.
 - **OpenFace compatibility.** OpenFace packs each Hugging Face commit into a deterministic torrent. llmnet joins those swarms by infohash, or derives the infohash itself with OpenFace's published packing rules. It never trusts OpenFace's catalog or witness keys: a file counts only if it matches the publisher's OMS digests.
 - llmnet clients seed the models they have verified, which adds seeders to the shared swarms.
-- Disabled in the anonymous modes, because BitTorrent over Tor leaks addresses and overloads the Tor network.
-
-### Native back end (Rust sidecar)
-
-- **Transport.** iroh provides QUIC with hole punching and relay fallback, and TLS 1.3 with X25519 + ML-KEM-768 key exchange.
-- **Chunks.** Files are split into content-defined chunks of about 4 MiB (FastCDC), addressed by BLAKE3. Verified streaming (Bao encoding) catches a bad peer on its first bad 16 KiB.
-- **Dedupe.** A fine-tune that changes only some tensors shares every unchanged chunk with its base model.
-- **Discovery.** iroh discovery plus Mainline DHT records, with mDNS on the local network.
-- **Anonymity.** Arti is embedded for the anonymous modes (see Anonymity).
 
 ### Model identity and storage
 
-- A model is identified by its model ID, the SHA-256 of its canonical file list. Infohashes and BLAKE3 roots are only transport hints.
-- The local store dedupes across models: whole files for BitTorrent, chunks for the native back end.
+- A model is identified by its model ID, the SHA-256 of its canonical file list. Infohashes are only transport hints.
+- The local store dedupes whole files across models.
 - Models are assembled into normal files (safetensors, GGUF) by reflink or hard link, so inference tools read ordinary files.
 - Seeding is opt-in, within disk and bandwidth limits the user sets.
 
@@ -212,60 +194,26 @@ ISPs, routers, security software and corporate proxies sometimes block or interc
 - **Not a security control.** Every file is still verified against its signature bundle, so interception can slow or stop a download but can't change what gets installed.
 - **Block pages are untrusted.** Only the redirect's host and path are reported, with the query string removed (it can carry tokens). Page content never reaches the agent.
 - **Advice.** Known filters get specific advice. For example, Xfinity lets the account holder allow a site for an hour at a time in the Xfinity app. Unknown filters get generic advice.
-- **What the client does next.** It carries on with BitTorrent peers when web seeds are blocked, and tells the user the download may be slow if the swarm is thin. In the anonymous modes, catalog and web seed traffic goes over Tor, so a local filter can't see or block it.
+- **What the client does next.** It carries on with BitTorrent peers when web seeds are blocked, and tells the user the download may be slow if the swarm is thin.
 
 ## Cryptography
 
-Every primitive is a current standard. Key exchange is post-quantum hybrid from day one. Publisher signatures use the OpenSSF Model Signing standard so that existing tools can verify them. That standard has no post-quantum algorithm yet, and we accept the gap for now in exchange for interoperability. Signatures and key exchange are versioned, so algorithms can be swapped later.
+Every primitive is a current standard. Key exchange is post-quantum hybrid wherever llmnet controls the link. Publisher signatures use the OpenSSF Model Signing standard so that existing tools can verify them. That standard has no post-quantum algorithm yet, and we accept the gap for now in exchange for interoperability. Signatures and key exchange are versioned, so algorithms can be swapped later.
 
 | Purpose | Algorithm | Notes |
 | --- | --- | --- |
-| Peer link encryption | Native back end: TLS 1.3 inside QUIC. BitTorrent back end: protocol obfuscation only | Native peers authenticate with raw public keys. On BitTorrent, integrity relies on OMS digests, not the link |
-| Key exchange | X25519 + ML-KEM-768 hybrid (FIPS 203) | Native back end, logs, catalogs and web seeds. Go's `crypto/tls` enables it by default. Protects against traffic recorded now being decrypted later |
-| Peer identity | Ed25519 | Short-lived, and rotated in anonymous mode so sessions can't be linked |
+| Peer link encryption | BitTorrent protocol obfuscation only | Integrity relies on OMS digests, not the link |
+| Key exchange | X25519 + ML-KEM-768 hybrid (FIPS 203) | Logs, catalogs and web seeds. Go's `crypto/tls` enables it by default. Protects against traffic recorded now being decrypted later |
 | Publisher signatures | OpenSSF Model Signing (Sigstore bundle with a DSSE envelope and an in-toto statement) | Sigstore keyless certificates, a private key, a certificate, or a PKCS#11 hardware key. Post-quantum signatures are added when OMS supports them (see Open questions) |
-| Content hashing | SHA-256 per file (the OMS default), BLAKE3 for transport chunks | |
+| Content hashing | SHA-256 per file (the OMS default) | |
 | Transparency log | Sigstore Rekor for keyless signatures, plus an llmnet log (RFC 9162-style Merkle log) for key-signed models, trust lists and yanks | Log checkpoints are signed by the log and countersigned by witnesses |
 | Local key storage | OS keychain, Secure Enclave or TPM where available | Publisher keys can live on a hardware key (FIDO2 or YubiKey via PKCS#11) |
 
 ### Rules
 
-- Don't invent any cryptography or signature formats. Use audited libraries. In the Go core: `crypto/tls` and `crypto/mlkem`, sigstore-go and in-toto-golang, with the `model_signing` reference implementation as the source of test vectors. In the Rust sidecar: rustls with ML-KEM (through iroh) and blake3.
+- Don't invent any cryptography or signature formats. Use audited libraries: `crypto/tls` and `crypto/mlkem`, sigstore-go and in-toto-golang, with the `model_signing` reference implementation as the source of test vectors.
 - Every signed object carries an algorithm identifier and a version. Clients refuse unknown or deprecated algorithms.
 - Publisher key rotation and revocation are entries in the transparency log, signed by the old key or by a pre-committed recovery key.
-
-## Anonymity
-
-Anonymity is a mode the user picks, with an honest cost. Encrypting each link hides content but not who talks to whom, so hiding metadata needs onion routing. Onion routing is slow, and moving hundreds of gigabytes over it strains a volunteer network.
-
-| Mode | Downloader IP visible to | Seeder IP visible to | Expected speed | Use when |
-| --- | --- | --- | --- | --- |
-| Standard | Peers, trackers | Peers, trackers | Line rate | Nothing sensitive about what you download |
-| Private download | Nobody in the network | Peers (seeders stay on clearnet) | 2–20 MB/s | You want to hide what you fetch |
-| Full onion | Nobody in the network | Nobody in the network | 0.5–5 MB/s | High-risk users and seeders |
-
-Speeds are rough estimates to check in testing.
-
-### How private download works
-
-- The anonymous modes use the **native Rust sidecar**, which embeds **Arti** (Tor in Rust). DHT lookups, log and catalog queries, and native chunk fetches all go over Tor.
-- The BitTorrent back end is switched off. HTTPS web seeds can still be fetched over Tor.
-- Chunks are fetched from many seeders at once, each over its own Tor circuit. Fetching in parallel makes up for the speed of each circuit.
-- Seeders don't learn who is downloading. They only see Tor exit or rendezvous traffic.
-- **Optional:** support Tor Conflux (multipath circuits), and an I2P transport as an alternative.
-
-### Full onion mode
-
-- Seeders publish an onion service address in the DHT instead of an IP address.
-- Downloader and seeder meet at a rendezvous point, and neither learns the other's IP.
-- **Bandwidth etiquette.** Throttle full-onion seeding by default, and encourage onion seeders to also run a Tor relay.
-
-### Fingerprinting and leaks to avoid
-
-- No telemetry, crash reports or update checks except over the same transport as the mode.
-- Rotate peer IDs per session in anonymous modes. Never reuse a clearnet peer ID over Tor.
-- Fetch chunks in random order across peers, so the download pattern doesn't identify the model.
-- **The MCP server is local only** (stdio or a Unix socket). It must not expose an agent's searches over the network.
 
 ## Registry, publisher identity and trust lists
 
@@ -284,7 +232,6 @@ Names and trust live in three separate layers. A transparency log records what w
 - An **llmnet log** (append-only Merkle log, RFC 9162 style) records what Rekor doesn't cover: key-signed models, metadata attestations, domain bindings, key rotations, revocations, trust lists and yanks (a publisher withdrawing a version).
 - **Several independent logs** can run. A model must appear in Rekor or in at least one llmnet log the client trusts before it installs.
 - **Witnesses** (independent servers) cosign log checkpoints, so a log can't show different histories to different users.
-- **Gossip.** Clients exchange the latest checkpoints over the DHT and Nostr, and flag any log that contradicts itself.
 - A log can't block a publisher it doesn't like: publishers can use any log, and clients can trust several.
 
 ### Human-readable names
@@ -372,7 +319,6 @@ The OMS format is a Sigstore bundle containing a DSSE envelope with an in-toto s
     },
     "transport": {
       "btv2_infohash": "…",
-      "blake3_roots": { "model-00001-of-00017.safetensors": "…" },
       "web_seeds": ["https://huggingface.co/Qwen/Qwen3-32B-Instruct/resolve/a1b2c3/"]
     },
     "card": { "sha256": "…", "path": "README.md" },
@@ -433,6 +379,7 @@ A *model ID* is the SHA-256 of a model's canonical file list (see Model manifest
 6. **Never runs code.** No tool runs a script, sets up a Python environment, or follows `trust_remote_code`.
 7. **Rate limits and audit log.** Every MCP call is logged locally with the requesting client's name. The caller's uid and process name are labels for the log, never authorization.
 8. **Paths and hosts are limited.** An agent can't use llmnet to reach what it couldn't otherwise. Tools that take a path read only the model store and folders the user named with `llmnet mcp --allow-dir`. `check_network` checks only the services llmnet depends on.
+9. **Local only.** The MCP server listens on stdio or a Unix socket, so an agent's searches are never exposed over the network.
 
 ### Search index
 
@@ -482,9 +429,10 @@ An install moves through fixed stages, and any failure stops it with nothing wri
 ### Hardening
 
 - The parser and verifier run as a separate process without network access, sandboxed with seccomp on Linux, sandbox-exec on macOS and AppContainer on Windows.
+- No telemetry, crash reports or update checks.
 - The daemon never runs as root. In standard mode it runs as the user; in higher-security mode, as a dedicated unprivileged `llmnet` user (see Security modes). Seeding serves only verified chunks.
 - **Reproducible builds and signed releases** for the client itself. Releases are logged in the same transparency log, so the client's own supply chain is checkable.
-- `govulncheck` for the Go core and `cargo-audit` for the Rust sidecar in CI, with a minimal dependency policy.
+- `govulncheck` runs in CI, with a minimal dependency policy.
 
 ### What this does not catch
 
@@ -526,18 +474,18 @@ A blockchain was the main alternative for the registry. It was rejected because 
 | Blockchain registry (Ethereum L2 or a custom chain) | Global ordering, censorship-resistant names | Gas fees to publish; on-chain data is public forever and links identities; adds a token or a dependency on one chain; a log with witnesses already prevents equivocation |
 | Token incentives for seeding (Filecoin-style) | Pays seeders, so popular models stay available | Draws speculation and fake seeders; possible securities law exposure; proving storage is complex. Revisit only if availability fails without it |
 | IPFS as the transport | Existing network and tooling | DHT is slow for content split into millions of chunks; weak bulk throughput. Instead, keep it compatible through CIDs (IPFS content IDs) in the manifest |
-| BitTorrent v2 only | Mature clients, huge seeder base | Adopted as the default back end. It lacks real encryption, Tor safety and chunk dedupe, so the native back end stays as an option |
+| BitTorrent v2 only | Mature clients, huge seeder base | Adopted as the default back end. It lacks real encryption, Tor safety and chunk dedupe, so a [native back end](#native-back-end-rust-sidecar) stays as later work |
 | Fork OpenFace | Working network and code on day one | Its code changes daily, so a fork would fall behind immediately. We'd also inherit its central catalog and built-in witness keys. Instead, join its swarms and contribute upstream |
-| Native transport only | Full control, post-quantum encryption and Tor everywhere | Months of work, and a new swarm starts with no seeders. Kept as an optional back end |
+| Native transport only | Full control, post-quantum encryption and Tor everywhere | Months of work, and a new swarm starts with no seeders. Kept as later work |
 | Rust throughout | One language. iroh, Arti and Hugging Face's parsers are native | No mature Rust BitTorrent v2 library. C++ libtorrent bindings would complicate the build. Rust is used for the native sidecar instead |
 | A central signed index (like a Linux package repository) | Simple and fast | Single point of control and takedown. A log with several operators keeps the simplicity and removes the single point |
-| Nostr as the only registry | Simple signed events relayed by anyone | No guarantee of a single history. Kept for announcements and gossip |
+| Nostr as the only registry | Simple signed events relayed by anyone | No guarantee of a single history. Kept for announcements and gossip, [later](#nostr-gossip) |
 
 **When a blockchain would make sense:** if the project later needs global, censorship-resistant name ownership (for example, first come first served handles), then anchoring periodic log checkpoints to a public chain is a cheap add-on. It doesn't need a project token.
 
 ## Roadmap and MVP milestones
 
-The MVP is Phase 1: a coding agent installs a publisher-signed model from existing BitTorrent swarms, with a person approving it. Trust infrastructure comes next. The native transport and anonymity come last, because they add privacy and efficiency rather than safety.
+The MVP is Phase 1: a coding agent installs a publisher-signed model from existing BitTorrent swarms, with a person approving it. Trust infrastructure comes next. The [appendix](#appendix-later-work) work comes last, because it adds privacy and efficiency rather than safety.
 
 ```mermaid
 flowchart LR
@@ -547,7 +495,7 @@ flowchart LR
     gB{{"Gate B:<br/>security review"}}
     p2["<b>Phase 2 · Trust</b><br/>llmnet log + witnesses<br/>Trust and block lists<br/>Rekor checks<br/>Publisher tooling"]
     gC{{"Gate C:<br/>two independent<br/>log operators"}}
-    p3["<b>Phase 3 · Native</b><br/>Rust sidecar (iroh)<br/>Chunk dedupe<br/>Tor modes (Arti)<br/>External audit"]
+    p3["<b>Phase 3 · Later work</b><br/>See the appendix<br/>External audit"]
     rel(["1.0 release"])
 
     p0 --> gA --> p1 --> gB --> p2 --> gC --> p3 --> rel
@@ -564,28 +512,95 @@ Each gate is a go or no-go review.
 | **0 · Spike** (done) | Interoperate with OpenFace swarms, verify OMS signatures in Go, and build the skeleton of the core and MCP server | A signed model installs from an OpenFace swarm | Getting sigstore-go to verify real OMS bundles, and joining an OpenFace swarm |
 | **1 · Agent MVP** (planning) | MCP server, install pipeline, BitTorrent v2 and web seeds, a static default trust list, and the mirror-attested tier | External security review | Sandboxing and approval prompts across platforms, testing against real multi-GB swarms, and waiting for the external reviewer |
 | **2 · Trust** | llmnet log and witnesses, trust and block lists, Rekor checks, and publisher tools | Two independent log operators | Running logs, witnesses and gossip, and finding a second log operator |
-| **3 · Native** | The Rust sidecar (iroh), chunk dedupe, Tor modes and an external audit | 1.0 release | Integrating iroh and Arti, the sidecar contract, and testing over Tor |
+| **3 · Later work** | The [appendix](#appendix-later-work) and an external audit | 1.0 release | Integrating iroh and Arti, the sidecar contract, and testing over Tor |
 
 Coding agents speed up the parts that are mostly writing code: the MCP tools, CLI, signature checks, parsers, tests and fuzzing. They don't shorten the waiting: downloading real models over real swarms, cross-platform sandbox quirks, external security reviews, and coordinating with OpenFace and log operators.
 
 **Stack.**
 
 - **Go core:** [anacrolix/torrent](https://github.com/anacrolix/torrent), [sigstore-go](https://github.com/sigstore/sigstore-go), [in-toto-golang](https://github.com/in-toto/in-toto-golang), the official [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk), and Go's `crypto/tls`, which uses X25519MLKEM768 by default.
-- **Rust sidecar:** [iroh](https://github.com/n0-computer/iroh), arti-client and blake3, talking to the core over gRPC.
 - **UI:** a CLI first, then a desktop app later.
 
 ## Open questions
 
 - [ ] **Project name.** `llmnet` in this doc is a placeholder.
-- [x] **Sidecar protocol.** Decided 2026-12-13: gRPC, for a written contract that third-party back ends can build against, plus deadlines, cancellation and streaming. It runs over a socket pair passed at launch, never a socket file, and carries control messages only. See *Plug-in boundary* under Transport back ends. Considered and rejected: framed messages over stdio (simpler and private by default, but a homemade contract) and ttrpc (lighter, but a smaller ecosystem).
 - [ ] **OpenFace collaboration.** Will its maintainers accept a field for publisher OMS signatures, and agree that llmnet clients seed its swarms?
-- [ ] **Native back end: chunk size and chunking method.** FastCDC at 4 MiB versus fixed chunks aligned to tensor boundaries. Measure the dedupe ratio on real fine-tune and quantization families (Llama, Qwen, Mistral).
 - [ ] **Who runs the first logs and witnesses?** We need at least two independent operators at launch.
 - [ ] **Who maintains the default trust list?** We need a governance model before 1.0.
-- [ ] **Is Tor bandwidth acceptable?** Ask the Tor Project before shipping full onion seeding by default.
 - [ ] **Hugging Face relationship.** Ask whether it would cooperate (mirroring, identity binding through its API) or whether we should only reference it as a web seed.
 - [ ] **Legal review** of seeder liability, export controls and EU AI Act distributor duties.
 - [ ] **Post-quantum publisher signatures.** OMS and Sigstore don't offer ML-DSA yet. Track Sigstore's post-quantum work, and decide whether to add an optional ML-DSA co-signature in the metadata attestation before then.
 - [ ] **Reliance on public Sigstore.** Keyless signing depends on Fulcio and Rekor, which the Linux Foundation runs. Decide whether llmnet logs should mirror or witness Rekor checkpoints.
 - [ ] **Who runs the first llmnet witness?** Decided 2026-12-14 for the MVP: none; it relies on OpenFace's witnesses. Still open: who runs the two independent ones needed by Phase 2.
 - [ ] **Signals for backdoored or poisoned models.** Is there anything practical beyond provenance? Track research on weight scanning and behavioural evals.
+
+## Appendix: later work
+
+None of this is needed for agent-safe installs, so it waits until after the MVP and the trust work (Phase 3). It adds privacy and efficiency.
+
+### Native back end (Rust sidecar)
+
+An optional back end for privacy and efficiency. It starts a new swarm, so it has few seeders at first.
+
+- **Transport.** iroh provides QUIC with hole punching and relay fallback, and TLS 1.3 with X25519 + ML-KEM-768 key exchange.
+- **Discovery.** iroh discovery plus Mainline DHT records, with mDNS on the local network.
+- **Anonymity.** Arti is embedded for the anonymous modes (see [Anonymity](#anonymity)).
+
+It implements the same back-end interface as BitTorrent, and also takes BLAKE3 roots as hints and an anonymity mode. It runs as a separate process:
+
+- **Plug-in boundary.** The Rust sidecar, and any third-party back end, implements the same contract as the built-in back ends, as a gRPC service defined in a versioned `.proto` file. The core starts and supervises it, under three rules:
+  - **No socket file.** The core creates a connected socket pair and passes one end to the sidecar at launch. Nothing listens at a filesystem path, so another local process, such as a coding agent running as the same user, can't connect to the sidecar and get around the core's policy. On Windows the core passes an inherited handle the same way.
+  - **Control only.** gRPC carries requests, progress and events. The sidecar writes file bytes straight into the quarantine directory, so model data never streams through gRPC and its message-size limits don't apply.
+  - **Pinned and scanned.** grpc-go, tonic and prost versions are pinned, and `govulncheck` and `cargo-audit` run on both sides in CI.
+- **Isolation.** The sidecar runs as its own process with its own sandbox profile: network access, and write access only to the quarantine directory.
+
+Its stack is [iroh](https://github.com/n0-computer/iroh), arti-client and blake3. Native peers authenticate with short-lived Ed25519 keys, over TLS 1.3 inside QUIC.
+
+### Chunk dedupe
+
+- **Chunks.** Files are split into content-defined chunks of about 4 MiB (FastCDC), addressed by BLAKE3. Verified streaming (Bao encoding) catches a bad peer on its first bad 16 KiB.
+- **Dedupe.** A fine-tune that changes only some tensors shares every unchanged chunk with its base model. The local store keeps chunks for the native back end.
+
+### Anonymity
+
+Anonymity is a mode the user picks, with an honest cost. Encrypting each link hides content but not who talks to whom, so hiding metadata needs onion routing. Onion routing is slow, and moving hundreds of gigabytes over it strains a volunteer network.
+
+| Mode | Downloader IP visible to | Seeder IP visible to | Expected speed | Use when |
+| --- | --- | --- | --- | --- |
+| Standard | Peers, trackers | Peers, trackers | Line rate | Nothing sensitive about what you download |
+| Private download | Nobody in the network | Peers (seeders stay on clearnet) | 2–20 MB/s | You want to hide what you fetch |
+| Full onion | Nobody in the network | Nobody in the network | 0.5–5 MB/s | High-risk users and seeders |
+
+Speeds are rough estimates to check in testing.
+
+#### How private download works
+
+- The anonymous modes use the **native Rust sidecar**, which embeds **Arti** (Tor in Rust). DHT lookups, log and catalog queries, and native chunk fetches all go over Tor.
+- The BitTorrent back end is switched off. HTTPS web seeds can still be fetched over Tor.
+- Chunks are fetched from many seeders at once, each over its own Tor circuit. Fetching in parallel makes up for the speed of each circuit.
+- Seeders don't learn who is downloading. They only see Tor exit or rendezvous traffic.
+- **Optional:** support Tor Conflux (multipath circuits), and an I2P transport as an alternative.
+
+#### Full onion mode
+
+- Seeders publish an onion service address in the DHT instead of an IP address.
+- Downloader and seeder meet at a rendezvous point, and neither learns the other's IP.
+- **Bandwidth etiquette.** Throttle full-onion seeding by default, and encourage onion seeders to also run a Tor relay.
+
+#### Fingerprinting and leaks to avoid
+
+- Rotate peer IDs per session in anonymous modes, so sessions can't be linked. Never reuse a clearnet peer ID over Tor.
+- Fetch chunks in random order across peers, so the download pattern doesn't identify the model.
+- BitTorrent stays off because over Tor it leaks addresses and overloads the network.
+- Send catalog and web seed traffic over Tor, so a local filter can't see or block it.
+- Tor does not defeat traffic correlation by an adversary who watches both ends.
+
+### Nostr gossip
+
+- **Gossip.** Clients exchange the latest checkpoints over the DHT and Nostr, and flag any log that contradicts itself.
+
+### Questions for this work
+
+- [x] **Sidecar protocol.** Decided 2026-12-13: gRPC, for a written contract that third-party back ends can build against, plus deadlines, cancellation and streaming. It runs over a socket pair passed at launch, never a socket file, and carries control messages only. See *Plug-in boundary* above. Considered and rejected: framed messages over stdio (simpler and private by default, but a homemade contract) and ttrpc (lighter, but a smaller ecosystem).
+- [ ] **Native back end: chunk size and chunking method.** FastCDC at 4 MiB versus fixed chunks aligned to tensor boundaries. Measure the dedupe ratio on real fine-tune and quantization families (Llama, Qwen, Mistral).
+- [ ] **Is Tor bandwidth acceptable?** Ask the Tor Project before shipping full onion seeding by default.
