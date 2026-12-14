@@ -43,7 +43,7 @@ func withDaemon(f func(pb.DaemonClient) error) error {
 	if err != nil {
 		return err
 	}
-	c, closeClient, err := daemonapi.Dial(socket)
+	c, closeClient, err := daemonapi.Dial(socket, daemonapi.ClientCLI)
 	if err != nil {
 		return err
 	}
@@ -51,7 +51,7 @@ func withDaemon(f func(pb.DaemonClient) error) error {
 	err = f(c)
 	if st, ok := status.FromError(err); ok && err != nil {
 		if st.Code() == codes.Unavailable {
-			return fmt.Errorf("can't reach the daemon at %s; start it with `llmnet daemon`", socket)
+			return fmt.Errorf("can't reach the daemon at %s; start it with `%s daemon`", socket, daemonapi.Command())
 		}
 		return fmt.Errorf("%s", st.Message())
 	}
@@ -93,7 +93,7 @@ func cmdRequest(ctx context.Context, args []string) error {
 			return err
 		}
 		if j.State == pb.Job_STATE_PENDING_APPROVAL {
-			fmt.Fprintf(os.Stderr, "waiting for approval, code %s: run `llmnet approve %s`\n", j.Code, j.Id)
+			fmt.Fprintf(os.Stderr, "waiting for approval, code %s: run `%s approve %s`\n", j.Code, daemonapi.Command(), j.Id)
 		}
 		return printProto(j)
 	})
@@ -194,14 +194,14 @@ func cmdApprove(ctx context.Context, args []string) error {
 			fmt.Fprintln(os.Stderr, "  note:     a witness checked these files match the upstream commit; the publisher did not sign them")
 		}
 		if !confirm("Approve? [y/N] ") {
-			fmt.Fprintf(os.Stderr, "not approved; to refuse it, run `llmnet deny %s`\n", j.Id)
+			fmt.Fprintf(os.Stderr, "not approved; to refuse it, run `%s deny %s`\n", daemonapi.Command(), j.Id)
 			os.Exit(3)
 		}
 		j, err = c.Approve(ctx, &pb.ApproveRequest{JobId: j.Id, ModelId: j.ModelId})
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(os.Stderr, "approved; follow it with `llmnet status --wait %s`\n", j.Id)
+		fmt.Fprintf(os.Stderr, "approved; follow it with `%s status --wait %s`\n", daemonapi.Command(), j.Id)
 		return nil
 	})
 }
@@ -212,6 +212,19 @@ func cmdDeny(ctx context.Context, args []string) error {
 	}
 	return withDaemon(func(c pb.DaemonClient) error {
 		j, err := c.Deny(ctx, &pb.DenyRequest{JobId: args[0]})
+		if err != nil {
+			return err
+		}
+		return printProto(j)
+	})
+}
+
+func cmdCancel(ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return fmt.Errorf("usage: llmnet cancel <job-id>")
+	}
+	return withDaemon(func(c pb.DaemonClient) error {
+		j, err := c.Cancel(ctx, &pb.CancelRequest{JobId: args[0]})
 		if err != nil {
 			return err
 		}

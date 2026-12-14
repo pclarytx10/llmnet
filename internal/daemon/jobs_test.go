@@ -400,3 +400,51 @@ func TestInstallFromLocalSwarm(t *testing.T) {
 		t.Fatalf("job %+v", done)
 	}
 }
+
+func TestCancel(t *testing.T) {
+	e := newEnv(t)
+	started := make(chan string, 4)
+	e.opts.Fetch = func(ctx context.Context, _ Source, q string, _ func(int64, int64)) (string, error) {
+		started <- q
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	m := e.open()
+	man := e.manifest(nil)
+
+	// A waiting request.
+	j := e.submit(m, man)
+	if got, err := m.Cancel(j.ID, me); err != nil || got.State != StateCancelled {
+		t.Fatalf("cancel pending: %+v, %v", got, err)
+	}
+	if _, err := m.Cancel(j.ID, me); !errors.Is(err, ErrNotRunning) {
+		t.Fatalf("cancel twice: %v", err)
+	}
+
+	// A download under way.
+	j = e.submit(m, man)
+	if _, err := m.Approve(j.ID, j.ModelID, me); err != nil {
+		t.Fatal(err)
+	}
+	q := <-started
+	if _, err := m.Cancel(j.ID, me); err != nil {
+		t.Fatal(err)
+	}
+	m.wg.Wait()
+	if got, _ := m.Get(j.ID); got.State != StateCancelled || got.Error != "" {
+		t.Fatalf("cancelled download: %+v", got)
+	}
+	if _, err := os.Stat(q); !os.IsNotExist(err) {
+		t.Fatalf("quarantine kept: %v", err)
+	}
+	m.Close()
+
+	// It stays cancelled after a restart.
+	m = e.open()
+	if got, _ := m.Get(j.ID); got.State != StateCancelled {
+		t.Fatalf("after restart: %+v", got)
+	}
+	if len(started) != 0 {
+		t.Fatal("cancelled job downloaded again")
+	}
+}

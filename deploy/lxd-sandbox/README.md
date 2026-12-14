@@ -19,7 +19,8 @@ Replace `<lxd-host>` with the SSH name of your LXD host.
 
 ```bash
 git bundle create deploy/lxd-sandbox/llmnet.bundle HEAD
-scp -r deploy/lxd-sandbox <lxd-host>:~/llmnet-sandbox
+ssh <lxd-host> 'mkdir -p ~/llmnet-sandbox'
+scp deploy/lxd-sandbox/* <lxd-host>:llmnet-sandbox/
 ssh <lxd-host> '~/llmnet-sandbox/setup-host.sh </dev/null'
 ```
 

@@ -37,6 +37,7 @@ Usage:
   llmnet daemon        run the daemon (standard mode)
   llmnet request --openface-manifest m.json [--torrent m.torrent]   ask the daemon to install
   llmnet approve <job-id> | deny <job-id>
+  llmnet cancel <job-id>   stop a waiting or downloading job
   llmnet jobs
   llmnet status [--wait] <job-id>
   llmnet list
@@ -75,6 +76,8 @@ func main() {
 		err = cmdApprove(ctx, os.Args[2:])
 	case "deny":
 		err = cmdDeny(ctx, os.Args[2:])
+	case "cancel":
+		err = cmdCancel(ctx, os.Args[2:])
 	case "jobs":
 		err = cmdJobs(ctx)
 	case "status":

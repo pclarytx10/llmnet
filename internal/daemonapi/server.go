@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -161,10 +163,26 @@ func (p peerCreds) Clone() credentials.TransportCredentials { return p }
 func caller(ctx context.Context) daemon.Caller {
 	if p, ok := peer.FromContext(ctx); ok {
 		if i, ok := p.AuthInfo.(peerInfo); ok {
-			return i.caller
+			c := i.caller
+			c.Client = clientName(ctx)
+			return c
 		}
 	}
 	return daemon.Caller{UID: -1}
+}
+
+// clientName reads which llmnet client says it is calling. A label for the
+// audit log: any program can claim either one.
+func clientName(ctx context.Context) string {
+	md, _ := metadata.FromIncomingContext(ctx)
+	for _, ua := range md.Get("user-agent") {
+		for _, name := range []string{ClientCLI, ClientMCP} {
+			if strings.HasPrefix(ua, "llmnet-"+name+" ") {
+				return name
+			}
+		}
+	}
+	return ""
 }
 
 type server struct {
@@ -178,7 +196,7 @@ func (s *server) RequestInstall(ctx context.Context, r *pb.RequestInstallRequest
 		return nil, apiError(err, codes.InvalidArgument)
 	}
 	if j.State == daemon.StatePending {
-		log.Printf("install request %s for %s is waiting: run `llmnet approve %s`", j.Code, j.Name, j.ID)
+		log.Printf("install request %s for %s is waiting: run `%s approve %s`", j.Code, j.Name, Command(), j.ID)
 	}
 	return toProto(j), nil
 }
@@ -243,12 +261,21 @@ func (s *server) Deny(ctx context.Context, r *pb.DenyRequest) (*pb.Job, error) {
 	return toProto(j), nil
 }
 
+func (s *server) Cancel(ctx context.Context, r *pb.CancelRequest) (*pb.Job, error) {
+	j, err := s.m.Cancel(r.JobId, caller(ctx))
+	if err != nil {
+		return nil, apiError(err, codes.Internal)
+	}
+	log.Printf("request %s cancelled", j.Code)
+	return toProto(j), nil
+}
+
 func apiError(err error, otherwise codes.Code) error {
 	code := otherwise
 	switch {
 	case errors.Is(err, daemon.ErrNotFound):
 		code = codes.NotFound
-	case errors.Is(err, daemon.ErrNotPending), errors.Is(err, daemon.ErrMismatch):
+	case errors.Is(err, daemon.ErrNotPending), errors.Is(err, daemon.ErrMismatch), errors.Is(err, daemon.ErrNotRunning):
 		code = codes.FailedPrecondition
 	case errors.Is(err, daemon.ErrBusy):
 		code = codes.ResourceExhausted
@@ -266,12 +293,13 @@ var states = map[daemon.State]pb.Job_State{
 	daemon.StateFailed:      pb.Job_STATE_FAILED,
 	daemon.StateDenied:      pb.Job_STATE_DENIED,
 	daemon.StateExpired:     pb.Job_STATE_EXPIRED,
+	daemon.StateCancelled:   pb.Job_STATE_CANCELLED,
 }
 
 // Finished reports whether a job will not change again.
 func Finished(s pb.Job_State) bool {
 	switch s {
-	case pb.Job_STATE_INSTALLED, pb.Job_STATE_FAILED, pb.Job_STATE_DENIED, pb.Job_STATE_EXPIRED:
+	case pb.Job_STATE_INSTALLED, pb.Job_STATE_FAILED, pb.Job_STATE_DENIED, pb.Job_STATE_EXPIRED, pb.Job_STATE_CANCELLED:
 		return true
 	}
 	return false

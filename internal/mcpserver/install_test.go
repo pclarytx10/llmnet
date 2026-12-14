@@ -113,7 +113,7 @@ func TestInstallTools(t *testing.T) {
 
 	job, problem := call("install_model", map[string]any{"manifest": manifestPath})
 	if problem != "" || job.State != "pending_approval" || job.Tier != "mirror_attested" || job.SizeBytes != 289599545 ||
-		!strings.Contains(job.NextStep, "llmnet approve "+job.JobID) || !strings.Contains(job.NextStep, job.Code) {
+		!strings.Contains(job.NextStep, " approve "+job.JobID) || !strings.Contains(job.NextStep, job.Code) {
 		t.Fatalf("install_model = %+v, %q", job, problem)
 	}
 	if again, _ := call("install_status", map[string]any{"job_id": job.JobID}); again.State != "pending_approval" {
@@ -126,7 +126,7 @@ func TestInstallTools(t *testing.T) {
 		t.Fatalf("directory as manifest: %q", problem)
 	}
 
-	c, closeClient, err := daemonapi.Dial(socket)
+	c, closeClient, err := daemonapi.Dial(socket, daemonapi.ClientCLI)
 	if err != nil {
 		t.Fatal(err)
 	}

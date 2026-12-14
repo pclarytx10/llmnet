@@ -38,7 +38,7 @@ type InstallStatusInput struct {
 type JobOutput struct {
 	JobID      string `json:"job_id"`
 	Code       string `json:"code" jsonschema:"short code the approval prompt shows"`
-	State      string `json:"state" jsonschema:"pending_approval, downloading, installing, installed, failed, denied or expired"`
+	State      string `json:"state" jsonschema:"pending_approval, downloading, installing, installed, failed, denied, expired or cancelled"`
 	ModelID    string `json:"model_id"`
 	Name       string `json:"name"`
 	Tier       string `json:"tier"`
@@ -63,13 +63,15 @@ func jobOutput(j *pb.Job) JobOutput {
 	switch j.State {
 	case pb.Job_STATE_PENDING_APPROVAL:
 		out.Expires = j.Expires.AsTime().Format(time.RFC3339)
-		out.NextStep = fmt.Sprintf("A person has to approve this. Ask the user to run `llmnet approve %s` in their own terminal and check it shows code %s. Don't run it yourself. Then call install_status.", j.Id, j.Code)
+		out.NextStep = fmt.Sprintf("A person has to approve this. Ask the user to run `%s approve %s` in their own terminal and check it shows code %s. Don't run it yourself. Then call install_status.", daemonapi.Command(), j.Id, j.Code)
 	case pb.Job_STATE_DOWNLOADING, pb.Job_STATE_INSTALLING:
 		out.NextStep = "Approved. Call install_status again later."
 	case pb.Job_STATE_INSTALLED:
 		out.NextStep = "Call get_model_path with model_id."
 	case pb.Job_STATE_DENIED:
 		out.NextStep = "The user refused this install. Don't ask again unless they want you to."
+	case pb.Job_STATE_CANCELLED:
+		out.NextStep = "The user cancelled this install. Don't ask again unless they want you to."
 	case pb.Job_STATE_EXPIRED:
 		out.NextStep = "Nobody approved in time. Call install_model again if the user still wants it."
 	case pb.Job_STATE_FAILED:
@@ -139,7 +141,7 @@ func callDaemon(f func(pb.DaemonClient) (*pb.Job, error)) (*mcp.CallToolResult, 
 	if err != nil {
 		return nil, JobOutput{}, err
 	}
-	c, closeClient, err := daemonapi.Dial(socket)
+	c, closeClient, err := daemonapi.Dial(socket, daemonapi.ClientMCP)
 	if err != nil {
 		return nil, JobOutput{}, err
 	}

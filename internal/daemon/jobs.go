@@ -40,6 +40,7 @@ const (
 	StateFailed      State = "failed"
 	StateDenied      State = "denied"
 	StateExpired     State = "expired"
+	StateCancelled   State = "cancelled"
 )
 
 func (s State) active() bool {
@@ -59,6 +60,7 @@ const (
 type Caller struct {
 	UID     int    `json:"uid"`
 	Process string `json:"process,omitempty"`
+	Client  string `json:"client,omitempty"` // "cli" or "mcp", as the client says
 }
 
 // self is the caller recorded for what the daemon does on its own. A zero
@@ -118,8 +120,9 @@ type Manager struct {
 	wg     sync.WaitGroup
 	slot   chan struct{} // one download at a time
 
-	mu   sync.Mutex
-	jobs map[string]*record
+	mu      sync.Mutex
+	jobs    map[string]*record
+	cancels map[string]context.CancelFunc // approved jobs that are running
 }
 
 var (
@@ -127,6 +130,9 @@ var (
 	ErrNotPending = errors.New("job is not waiting for approval")
 	ErrMismatch   = errors.New("approval names a different model")
 	ErrBusy       = errors.New("too many requests are already waiting for approval")
+	ErrNotRunning = errors.New("job is not waiting or downloading, so it can't be cancelled")
+
+	errCancelled = errors.New("cancelled")
 )
 
 // Open loads the jobs in o.StateDir and resumes any that were approved.
@@ -151,7 +157,7 @@ func Open(o Options) (*Manager, error) {
 	if err := os.Chmod(o.StateDir, 0o700); err != nil {
 		return nil, err
 	}
-	m := &Manager{opts: o, slot: make(chan struct{}, 1), jobs: map[string]*record{}}
+	m := &Manager{opts: o, slot: make(chan struct{}, 1), jobs: map[string]*record{}, cancels: map[string]context.CancelFunc{}}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	if err := m.load(); err != nil {
 		return nil, err
@@ -293,6 +299,35 @@ func (m *Manager) decide(id string, c Caller, action string, change func(*record
 	return r.Job, err
 }
 
+// Cancel stops a job that is waiting for approval or downloading. It needs no
+// approval: it only ever installs less.
+func (m *Manager) Cancel(id string, c Caller) (Job, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.jobs[id]
+	if !ok {
+		return Job{}, ErrNotFound
+	}
+	m.expire(r)
+	if r.State != StatePending && r.State != StateDownloading {
+		m.audit("cancel_refused", r, c, ErrNotRunning.Error())
+		return r.Job, ErrNotRunning
+	}
+	next := *r
+	next.State = StateCancelled
+	if err := m.audit("cancel", r, c, ""); err != nil {
+		return r.Job, err
+	}
+	if err := m.save(&next); err != nil {
+		return r.Job, err
+	}
+	*r = next
+	if stop := m.cancels[id]; stop != nil {
+		stop()
+	}
+	return r.Job, nil
+}
+
 // Get returns one job.
 func (m *Manager) Get(id string) (Job, error) {
 	m.mu.Lock()
@@ -336,19 +371,32 @@ func (m *Manager) update(id string, change func(*record)) {
 	}
 }
 
+// start runs an approved job. It is called with m.mu held.
 func (m *Manager) start(id string) {
+	ctx, cancel := context.WithCancel(m.ctx)
+	m.cancels[id] = cancel
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
+		defer func() {
+			cancel()
+			m.mu.Lock()
+			delete(m.cancels, id)
+			m.mu.Unlock()
+		}()
 		select {
 		case m.slot <- struct{}{}:
 			defer func() { <-m.slot }()
-		case <-m.ctx.Done():
+		case <-ctx.Done():
 			return
 		}
-		err := m.run(id)
+		err := m.run(ctx, id)
 		if m.ctx.Err() != nil {
 			return // shutting down; the job resumes later
+		}
+		if ctx.Err() != nil || errors.Is(err, errCancelled) {
+			os.RemoveAll(m.quarantine(id))
+			return
 		}
 		if err != nil {
 			os.RemoveAll(m.quarantine(id))
@@ -361,10 +409,13 @@ func (m *Manager) start(id string) {
 }
 
 // run downloads and installs an approved job.
-func (m *Manager) run(id string) error {
+func (m *Manager) run(ctx context.Context, id string) error {
 	m.mu.Lock()
 	r := *m.jobs[id]
 	m.mu.Unlock()
+	if r.State == StateCancelled {
+		return errCancelled
+	}
 
 	v, err := m.verify(r.Manifest, r.Torrent)
 	if err != nil {
@@ -385,7 +436,7 @@ func (m *Manager) run(id string) error {
 	}
 
 	quarantine := m.quarantine(id)
-	dir, err := m.opts.Fetch(m.ctx, v.source, quarantine, func(done, total int64) {
+	dir, err := m.opts.Fetch(ctx, v.source, quarantine, func(done, total int64) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if r, ok := m.jobs[id]; ok {
@@ -395,7 +446,16 @@ func (m *Manager) run(id string) error {
 	if err != nil {
 		return fmt.Errorf("download: %w", err)
 	}
-	m.update(id, func(r *record) { r.State = StateInstalling })
+	// Past this point the job can't be cancelled.
+	cancelled := false
+	m.update(id, func(r *record) {
+		if cancelled = r.State == StateCancelled; !cancelled {
+			r.State = StateInstalling
+		}
+	})
+	if cancelled {
+		return errCancelled
+	}
 	path, err := m.opts.Store.Install(dir, store.Receipt{
 		ModelID: v.attested.ModelID, Tier: v.attested.Tier, Source: "openface",
 		Name: v.attested.RepoID, Revision: v.attested.Revision, Upstream: v.attested.Upstream,
