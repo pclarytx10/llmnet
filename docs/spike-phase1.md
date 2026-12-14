@@ -164,6 +164,10 @@ passed. The same request by magnet link alone never got the file list, so the
 daemon now gives up on a magnet after 3 minutes and `request` warns when there
 is no `.torrent`.
 
+Linux (2026-12-13, Ubuntu 24.04 in the LXD sandbox): all tests passed, and the
+same model installed through the daemon into an empty store, approved at the
+terminal over SSH.
+
 - [ ] Long-running service: job queue for installs, state directory, the
       store, seeding, and the gRPC API (D6).
 - [ ] Two modes (D1). Standard: a systemd user unit and a launchd
