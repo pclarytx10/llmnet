@@ -23,6 +23,10 @@ func TestThroughTheDaemon(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_RUNTIME_DIR", home)
 	t.Setenv("LLMNET_STORE", "")
+	// A machine set up for higher security would answer with its own store.
+	was := store.SystemInstalled
+	store.SystemInstalled = func() bool { return false }
+	t.Cleanup(func() { store.SystemInstalled = was })
 	socket, err := daemonapi.DefaultSocket()
 	if err != nil {
 		t.Fatal(err)
