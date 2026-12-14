@@ -90,6 +90,8 @@ Coding agent ──► MCP server ──► llmnet core (Go)
 
 ## Status
 
+To try it, start with the [quickstart](docs/quickstart.md). [What llmnet checks, and what it can't](docs/trust.md) explains tiers and approvals.
+
 Phase 0 spike done (Gate A passed with a demo publisher key). The Go core computes model IDs; verifies OpenSSF Model Signing bundles, key-based and keyless (Sigstore); verifies OpenFace witness attestations; fetches from BitTorrent swarms and web seeds into quarantine; and installs into a read-only store after re-checking every file. See [docs/spike.md](docs/spike.md).
 
 Phase 1, the agent MVP, is under way: a daemon installs models a person has approved, and the MCP server can request installs but not approve them. See [docs/spike-phase1.md](docs/spike-phase1.md).
@@ -98,7 +100,7 @@ Phase 1, the agent MVP, is under way: a daemon installs models a person has appr
 go build ./cmd/llmnet
 ./llmnet daemon                      # leave running
 ./llmnet search qwen instruct        # in another terminal
-./llmnet request Qwen/Qwen2.5-0.5B-Instruct
+./llmnet request mlx-community/Qwen2.5-0.5B-Instruct-4bit
 ./llmnet approve <job>
 ./llmnet remove <model-id>           # also waits for approval
 ```
