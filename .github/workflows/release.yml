@@ -1,0 +1,74 @@
+# Runs when a person pushes a version tag. It builds, signs keyless with the
+# workflow's own identity, and publishes a GitHub release. Signing writes to
+# Sigstore's public transparency log.
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          check-latest: true
+      - run: go test -race ./...
+      - run: sh scripts/build.sh "${GITHUB_REF_NAME#v}" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.os }}
+          path: dist/
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to create the release
+      id-token: write # to sign as this workflow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          check-latest: true
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+      - name: Assemble the release
+        run: |
+          mkdir dist
+          # macOS also builds the Linux binaries; they must be the same bytes.
+          for f in built/build-ubuntu-latest/*; do
+            cmp "$f" "built/build-macos-latest/${f##*/}"
+          done
+          cp built/build-macos-latest/* dist/
+          chmod 755 dist/*
+          for arch in amd64 arm64; do
+            sh scripts/package-deb.sh "${GITHUB_REF_NAME#v}" $arch dist/llmnet-linux-$arch dist
+          done
+          go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0 app -json -licenses -main cmd/llmnet -output "$RUNNER_TEMP/sbom.cdx.json" .
+          cp "$RUNNER_TEMP/sbom.cdx.json" scripts/install.sh dist/
+      - uses: sigstore/cosign-installer@v3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Sign
+        run: |
+          (cd dist && sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS")
+          cp "$RUNNER_TEMP/SHA256SUMS" dist/
+          cosign sign-blob --yes --bundle dist/SHA256SUMS.sigstore.json dist/SHA256SUMS
+          # An OpenSSF Model Signing bundle over everything else, so that
+          # `llmnet verify` can check a downloaded release.
+          pip install --quiet model-signing==1.1.1 certifi pyopenssl
+          model_signing sign sigstore dist --use_ambient_credentials --signature "$RUNNER_TEMP/model.sig"
+          cp "$RUNNER_TEMP/model.sig" dist/
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --draft --title "$GITHUB_REF_NAME" --generate-notes

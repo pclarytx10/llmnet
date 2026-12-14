@@ -154,6 +154,7 @@ type Manager struct {
 
 	// Guarded by mu; they start afresh with the daemon.
 	submitted map[int][]time.Time // new requests by uid
+	checked   map[int][]time.Time // upstream checks by uid
 	prompts   map[string]int      // approval dialogs shown per job
 	confirmed map[string]bool     // model ID and commit that upstream agreed on
 	reads     map[any]time.Time   // reads recently logged
@@ -213,7 +214,7 @@ func Open(o Options) (*Manager, error) {
 		}
 	}
 	m := &Manager{opts: o, slot: make(chan struct{}, 1), asks: make(chan string, 64),
-		submitted: map[int][]time.Time{}, prompts: map[string]int{}, confirmed: map[string]bool{}, reads: map[any]time.Time{}, uploading: map[string]bool{}, jobs: map[string]*record{}, cancels: map[string]context.CancelFunc{}}
+		submitted: map[int][]time.Time{}, checked: map[int][]time.Time{}, prompts: map[string]int{}, confirmed: map[string]bool{}, reads: map[any]time.Time{}, uploading: map[string]bool{}, jobs: map[string]*record{}, cancels: map[string]context.CancelFunc{}}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	if err := m.load(); err != nil {
 		return nil, err
@@ -269,7 +270,7 @@ func (m *Manager) Submit(req Request, c Caller) (Job, error) {
 		return Job{}, err
 	}
 
-	unconfirmed, err := m.confirm(v.attested)
+	unconfirmed, err := m.confirm(v.attested, c.UID)
 	if err != nil {
 		m.audit("submit_refused", nil, c, err.Error())
 		return Job{}, err
@@ -294,13 +295,17 @@ func (m *Manager) Submit(req Request, c Caller) (Job, error) {
 
 // confirm asks upstream about a mirror-attested model, before a person is
 // asked. It returns why there was no answer, if the policy lets that pass.
-func (m *Manager) confirm(a *openface.Attested) (string, error) {
+func (m *Manager) confirm(a *openface.Attested, uid int) (string, error) {
 	key := a.ModelID + " " + a.Upstream
 	m.mu.Lock()
 	done := m.confirmed[key]
+	var limited error
+	if !done {
+		limited = m.count(m.checked, uid, maxChecksPerHour)
+	}
 	m.mu.Unlock()
-	if done {
-		return "", nil
+	if done || limited != nil {
+		return "", limited
 	}
 	err := m.opts.Confirm(m.ctx, a.RepoID, a.Revision, a.Files)
 	switch {

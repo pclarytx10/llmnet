@@ -15,6 +15,10 @@ const (
 	maxPendingPerUser = 3
 	// maxPerHour stops cancel-and-ask-again from raising prompt after prompt.
 	maxPerHour = 20
+	// maxChecksPerHour bounds how often one user can have the daemon ask
+	// Hugging Face about files, which happens before a request is recorded and
+	// is not remembered when the answer is no.
+	maxChecksPerHour = 30
 	// maxPrompts is how often one job can open the approval dialog.
 	maxPrompts = 3
 	// readQuiet is how long a repeated read stays out of the audit log, so
@@ -30,18 +34,23 @@ var (
 // underRate records a new request by uid, or reports that it has made too
 // many. It is called with m.mu held.
 func (m *Manager) underRate(uid int) error {
+	return m.count(m.submitted, uid, maxPerHour)
+}
+
+// count adds one to uid's tally for the last hour, unless it is full.
+func (m *Manager) count(tally map[int][]time.Time, uid, limit int) error {
 	now := m.opts.Now()
-	recent := m.submitted[uid][:0]
-	for _, t := range m.submitted[uid] {
+	recent := tally[uid][:0]
+	for _, t := range tally[uid] {
 		if now.Sub(t) < time.Hour {
 			recent = append(recent, t)
 		}
 	}
-	if len(recent) >= maxPerHour {
-		m.submitted[uid] = recent
+	if len(recent) >= limit {
+		tally[uid] = recent
 		return ErrRate
 	}
-	m.submitted[uid] = append(recent, now)
+	tally[uid] = append(recent, now)
 	return nil
 }
 

@@ -27,6 +27,7 @@ import (
 	"github.com/pclarytx10/llmnet/internal/openface"
 	"github.com/pclarytx10/llmnet/internal/store"
 	"github.com/pclarytx10/llmnet/internal/trust"
+	"github.com/pclarytx10/llmnet/internal/upstream"
 )
 
 var me = Caller{UID: 501, Process: "test"}
@@ -872,5 +873,36 @@ func TestStoreAndRateLimits(t *testing.T) {
 	log, err := os.ReadFile(filepath.Join(e.opts.StateDir, "audit.jsonl"))
 	if err != nil || !strings.Contains(string(log), `"bad_source"`) {
 		t.Fatal("not logged:", err)
+	}
+}
+
+// Refused requests are never recorded, so they need their own bound on how
+// often the daemon goes to Hugging Face.
+func TestUpstreamChecksAreLimited(t *testing.T) {
+	e := newEnv(t)
+	var asked atomic.Int32
+	e.opts.Confirm = func(context.Context, string, string, []modelid.File) error {
+		asked.Add(1)
+		return upstream.ErrMismatch
+	}
+	m := e.open()
+	ask := func(c Caller) error {
+		_, err := m.Submit(Request{Manifest: e.manifest(nil)}, c)
+		return err
+	}
+	for range maxChecksPerHour {
+		if err := ask(me); !errors.Is(err, upstream.ErrMismatch) {
+			t.Fatal(err)
+		}
+	}
+	if err := ask(me); !errors.Is(err, ErrRate) || asked.Load() != maxChecksPerHour {
+		t.Fatal(err, asked.Load())
+	}
+	if err := ask(Caller{UID: 999}); !errors.Is(err, upstream.ErrMismatch) {
+		t.Fatal("another user was limited:", err)
+	}
+	e.now = e.now.Add(time.Hour + time.Second)
+	if err := ask(me); !errors.Is(err, upstream.ErrMismatch) {
+		t.Fatal("still limited an hour later:", err)
 	}
 }
