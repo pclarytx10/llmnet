@@ -28,7 +28,8 @@ import (
 	"github.com/pclarytx10/llmnet/internal/upstream"
 )
 
-const version = "0.0.0-spike"
+// version is set by scripts/build.sh.
+var version = "0.0.0-spike"
 
 const usage = `llmnet (Phase 0 spike)
 
