@@ -102,7 +102,7 @@ func TestInstallOverSocket(t *testing.T) {
 		t.Fatal("a second daemon took over the socket")
 	}
 
-	c, closeClient, err := Dial(socket)
+	c, closeClient, err := Dial(socket, ClientCLI)
 	if err != nil {
 		t.Fatal(err)
 	}

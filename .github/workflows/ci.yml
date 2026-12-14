@@ -18,4 +18,10 @@ jobs:
           check-latest: true
       - run: go vet ./...
       - run: go test -race ./...
+      - name: Fuzz the parsers briefly
+        run: |
+          for target in store:FuzzSafetensors store:FuzzGGUF openface:FuzzManifest \
+              oms:FuzzBundle trust:FuzzPolicy catalog:FuzzSnapshot; do
+            go test -run '^$' -fuzz "^${target#*:}\$" -fuzztime 20s "./internal/${target%:*}"
+          done
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...

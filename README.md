@@ -40,7 +40,7 @@ Coding agents increasingly set up their own tools, and a local model is one of t
 
 ### Status of these features
 
-Phase 0 built the verification, OpenFace interop, fetching, quarantine and read-only store, and read-only MCP tools (`verify_model`, `list_installed`, `get_model_path`, `check_network`). Phase 1 has added a daemon, terminal approval, `install_model`, `install_status` and an audit log; the desktop prompt, policy file, search and `check_fit` are still to come: see [docs/spike-phase1.md](docs/spike-phase1.md).
+Phase 0 built the verification, OpenFace interop, fetching, quarantine and read-only store, and read-only MCP tools (`verify_model`, `list_installed`, `get_model_path`, `check_network`). Phase 1 has added a daemon, terminal approval, catalog search, `install_model`, a policy file, a parser sandbox and an audit log; the desktop prompt and `check_fit` are still to come: see [docs/spike-phase1.md](docs/spike-phase1.md).
 
 ## Goals
 
@@ -92,8 +92,14 @@ Phase 0 spike done (Gate A passed with a demo publisher key). The Go core comput
 Phase 1, the agent MVP, is under way: a daemon installs models a person has approved, and the MCP server can request installs but not approve them. See [docs/spike-phase1.md](docs/spike-phase1.md).
 
 ```bash
-go build ./cmd/llmnet && ./llmnet modelid path/to/model
+go build ./cmd/llmnet
+./llmnet daemon                      # leave running
+./llmnet search qwen instruct        # in another terminal
+./llmnet request Qwen/Qwen2.5-0.5B-Instruct
+./llmnet approve <job>
 ```
+
+What the daemon may install is set by `~/.config/llmnet/policy.toml` (`min_tier`, `max_size_gb`, `licenses`); `llmnet trust` shows what is in force. By default it allows permissive licenses such as Apache 2.0 and MIT, plus the Llama and Gemma licenses. `llmnet setup` writes a service file, and `llmnet setup --system` prints a script for a higher-security setup in which approving needs `sudo`.
 
 ## Roadmap
 

@@ -72,7 +72,7 @@ func TestInstallTools(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	slices.Sort(names)
-	want := []string{"check_network", "get_model_path", "install_model", "install_status", "list_installed", "model_id", "verify_model", "verify_openface_model"}
+	want := []string{"check_network", "get_model_path", "install_model", "install_status", "list_installed", "model_id", "search_models", "verify_model", "verify_openface_model"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("tools = %v", names)
 	}
@@ -113,7 +113,7 @@ func TestInstallTools(t *testing.T) {
 
 	job, problem := call("install_model", map[string]any{"manifest": manifestPath})
 	if problem != "" || job.State != "pending_approval" || job.Tier != "mirror_attested" || job.SizeBytes != 289599545 ||
-		!strings.Contains(job.NextStep, "llmnet approve "+job.JobID) || !strings.Contains(job.NextStep, job.Code) {
+		!strings.Contains(job.NextStep, "approve "+job.JobID) || !strings.Contains(job.NextStep, job.Code) {
 		t.Fatalf("install_model = %+v, %q", job, problem)
 	}
 	if again, _ := call("install_status", map[string]any{"job_id": job.JobID}); again.State != "pending_approval" {
@@ -126,7 +126,7 @@ func TestInstallTools(t *testing.T) {
 		t.Fatalf("directory as manifest: %q", problem)
 	}
 
-	c, closeClient, err := daemonapi.Dial(socket)
+	c, closeClient, err := daemonapi.Dial(socket, daemonapi.ClientCLI)
 	if err != nil {
 		t.Fatal(err)
 	}

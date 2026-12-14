@@ -20,6 +20,7 @@ import (
 	"github.com/pclarytx10/llmnet/internal/netcheck"
 	"github.com/pclarytx10/llmnet/internal/oms"
 	"github.com/pclarytx10/llmnet/internal/openface"
+	"github.com/pclarytx10/llmnet/internal/sandbox"
 	"github.com/pclarytx10/llmnet/internal/store"
 )
 
@@ -34,9 +35,14 @@ Usage:
   llmnet verify --bundle model.sig --identity ID --issuer URL [--trusted-root root.json] <dir>
   llmnet install (--openface-manifest m.json | --bundle model.sig (--key key.pub | --identity ID --issuer URL)) [--yes] <quarantine-dir>
   llmnet attest (--openface-manifest m.json | --bundle model.sig (--key key.pub | --identity ID --issuer URL))
-  llmnet daemon        run the daemon (standard mode)
+  llmnet trust [show | block ID | unblock ID | add-witness NAME KEY | remove-witness NAME]
+  llmnet setup [--system]   write a service file, or print the higher-security setup script
+  llmnet daemon [--system]  run the daemon
+  llmnet search [--format gguf] [--max-gb N] [--license ID] [--all] [words...]   search the catalog
+  llmnet request <name | model-id>   ask the daemon to install a catalog model
   llmnet request --openface-manifest m.json [--torrent m.torrent]   ask the daemon to install
   llmnet approve <job-id> | deny <job-id>
+  llmnet cancel <job-id>   stop a waiting or downloading job
   llmnet jobs
   llmnet status [--wait] <job-id>
   llmnet list
@@ -48,6 +54,11 @@ Usage:
 `
 
 func main() {
+	// The parser child: confine, check one file from stdin, exit.
+	if len(os.Args) == 3 && os.Args[1] == sandbox.Arg {
+		os.Exit(sandbox.Child(os.Args[2]))
+	}
+	store.Parse = sandbox.Check
 	startMemProfile()
 	if len(os.Args) < 2 {
 		fmt.Fprint(os.Stderr, usage)
@@ -67,14 +78,22 @@ func main() {
 		err = cmdInstall(os.Args[2:])
 	case "attest":
 		err = cmdAttest(os.Args[2:])
+	case "trust":
+		err = cmdTrust(os.Args[2:])
+	case "setup":
+		err = cmdSetup(os.Args[2:])
 	case "daemon":
-		err = cmdDaemon(ctx)
+		err = cmdDaemon(ctx, os.Args[2:])
+	case "search":
+		err = cmdSearch(ctx, os.Args[2:])
 	case "request":
 		err = cmdRequest(ctx, os.Args[2:])
 	case "approve":
 		err = cmdApprove(ctx, os.Args[2:])
 	case "deny":
 		err = cmdDeny(ctx, os.Args[2:])
+	case "cancel":
+		err = cmdCancel(ctx, os.Args[2:])
 	case "jobs":
 		err = cmdJobs(ctx)
 	case "status":

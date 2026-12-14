@@ -121,11 +121,31 @@ var ErrAlreadyInstalled = errors.New("model already installed")
 
 type Store struct{ Root string }
 
+// Parse checks each staged weight and JSON file. The llmnet binary sets it
+// to run CheckHeader in a sandboxed process.
+var Parse = CheckHeader
+
 // DefaultRoot is $LLMNET_STORE, or ~/.local/share/llmnet.
 func DefaultRoot() (string, error) {
 	if r := os.Getenv("LLMNET_STORE"); r != "" {
 		return r, nil
 	}
+	if SystemInstalled() {
+		return SystemRoot, nil
+	}
+	return userRoot()
+}
+
+// UserRoot is the store under the user's home, whatever the mode: where a
+// client keeps what it may write, such as the cached catalog.
+func UserRoot() (string, error) {
+	if r := os.Getenv("LLMNET_STORE"); r != "" {
+		return r, nil
+	}
+	return userRoot()
+}
+
+func userRoot() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
@@ -212,7 +232,7 @@ func (s *Store) Install(srcDir string, r Receipt) (string, error) {
 	var size int64
 	for _, f := range staged {
 		size += f.Size
-		if err := CheckHeader(filepath.Join(stage, filepath.FromSlash(f.Path))); err != nil {
+		if err := Parse(filepath.Join(stage, filepath.FromSlash(f.Path))); err != nil {
 			return "", fmt.Errorf("%s: %w", f.Path, err)
 		}
 	}

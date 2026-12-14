@@ -24,6 +24,7 @@ import (
 	"github.com/pclarytx10/llmnet/internal/fetch"
 	"github.com/pclarytx10/llmnet/internal/openface"
 	"github.com/pclarytx10/llmnet/internal/store"
+	"github.com/pclarytx10/llmnet/internal/trust"
 )
 
 var me = Caller{UID: 501, Process: "test"}
@@ -398,5 +399,89 @@ func TestInstallFromLocalSwarm(t *testing.T) {
 	}
 	if done := wait(t, m, j.ID); done.State != StateInstalled {
 		t.Fatalf("job %+v", done)
+	}
+}
+
+func TestCancel(t *testing.T) {
+	e := newEnv(t)
+	started := make(chan string, 4)
+	e.opts.Fetch = func(ctx context.Context, _ Source, q string, _ func(int64, int64)) (string, error) {
+		started <- q
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	m := e.open()
+	man := e.manifest(nil)
+
+	// A waiting request.
+	j := e.submit(m, man)
+	if got, err := m.Cancel(j.ID, me); err != nil || got.State != StateCancelled {
+		t.Fatalf("cancel pending: %+v, %v", got, err)
+	}
+	if _, err := m.Cancel(j.ID, me); !errors.Is(err, ErrNotRunning) {
+		t.Fatalf("cancel twice: %v", err)
+	}
+
+	// A download under way.
+	j = e.submit(m, man)
+	if _, err := m.Approve(j.ID, j.ModelID, me); err != nil {
+		t.Fatal(err)
+	}
+	q := <-started
+	if _, err := m.Cancel(j.ID, me); err != nil {
+		t.Fatal(err)
+	}
+	m.wg.Wait()
+	if got, _ := m.Get(j.ID); got.State != StateCancelled || got.Error != "" {
+		t.Fatalf("cancelled download: %+v", got)
+	}
+	if _, err := os.Stat(q); !os.IsNotExist(err) {
+		t.Fatalf("quarantine kept: %v", err)
+	}
+	m.Close()
+
+	// It stays cancelled after a restart.
+	m = e.open()
+	if got, _ := m.Get(j.ID); got.State != StateCancelled {
+		t.Fatalf("after restart: %+v", got)
+	}
+	if len(started) != 0 {
+		t.Fatal("cancelled job downloaded again")
+	}
+}
+
+func TestRulesApplyAtEveryStep(t *testing.T) {
+	e := newEnv(t)
+	rules := &trust.Rules{Witnesses: e.opts.Witnesses, Licenses: []string{"*"}, MinTier: "mirror_attested"}
+	var broken error
+	e.opts.Rules = func() (*trust.Rules, error) { c := *rules; return &c, broken }
+	m := e.open()
+	man := e.manifest(nil)
+
+	rules.Licenses = []string{"mit"}
+	if _, err := m.Submit(Request{Manifest: man}, me); !errors.Is(err, trust.ErrRefused) {
+		t.Fatalf("license: %v", err)
+	}
+	rules.Licenses = []string{"*"}
+	j := e.submit(m, man)
+
+	// Blocked, or unreadable, between request and approval.
+	rules.Blocked = []string{j.ModelID}
+	if _, err := m.Approve(j.ID, j.ModelID, me); !errors.Is(err, trust.ErrRefused) {
+		t.Fatalf("blocked: %v", err)
+	}
+	rules.Blocked, broken = nil, errors.New("policy.toml: damaged")
+	if _, err := m.Approve(j.ID, j.ModelID, me); err == nil {
+		t.Fatal("approved with unreadable rules")
+	}
+	if e.fetches.Load() != 0 {
+		t.Fatal("downloaded")
+	}
+	broken = nil
+	if _, err := m.Approve(j.ID, j.ModelID, me); err != nil {
+		t.Fatal(err)
+	}
+	if got := wait(t, m, j.ID); got.State != StateInstalled {
+		t.Fatalf("%+v", got)
 	}
 }

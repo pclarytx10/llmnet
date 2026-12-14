@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -16,25 +17,55 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/pclarytx10/llmnet/internal/catalog"
 	"github.com/pclarytx10/llmnet/internal/daemon"
 	"github.com/pclarytx10/llmnet/internal/daemonapi"
 	pb "github.com/pclarytx10/llmnet/internal/daemonpb"
 	"github.com/pclarytx10/llmnet/internal/netcheck"
 	"github.com/pclarytx10/llmnet/internal/openface"
+	"github.com/pclarytx10/llmnet/internal/store"
+	"github.com/pclarytx10/llmnet/internal/trust"
 )
 
-func cmdDaemon(ctx context.Context) error {
+func cmdDaemon(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("daemon", flag.ExitOnError)
+	system := fs.Bool("system", false, "higher-security mode: run as the llmnet user (see llmnet setup --system)")
+	fs.Parse(args)
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM) // how systemd and launchd stop it
 	defer stop()
-	s, err := openStore()
+	root, config, socket := "", "", ""
+	var err error
+	serve := daemonapi.Serve
+	if *system {
+		if !store.SystemInstalled() || os.Geteuid() == 0 {
+			return fmt.Errorf("--system runs as the llmnet user that `llmnet setup --system` creates, not as root")
+		}
+		syscall.Umask(0o022) // users read the installed models
+		root, config, socket = store.SystemRoot, store.SystemConfig, daemonapi.SystemSocket()
+		serve = daemonapi.ServeSystem
+	} else {
+		if store.SystemInstalled() {
+			return fmt.Errorf("this machine is set up in higher-security mode; its daemon is already a system service")
+		}
+		if root, err = store.DefaultRoot(); err != nil {
+			return err
+		}
+		if config, err = trust.ConfigDir(); err != nil {
+			return err
+		}
+		if socket, err = daemonapi.DefaultSocket(); err != nil {
+			return err
+		}
+	}
+	s, err := store.Open(root)
 	if err != nil {
 		return err
 	}
-	socket, err := daemonapi.DefaultSocket()
-	if err != nil {
-		return err
+	rules := func() (*trust.Rules, error) { return trust.Load(config) }
+	if _, err := rules(); err != nil {
+		return err // better said at start than at the first request
 	}
-	return daemonapi.Serve(ctx, socket, daemon.Options{StateDir: filepath.Join(s.Root, "daemon"), Store: s})
+	return serve(ctx, socket, daemon.Options{StateDir: filepath.Join(s.Root, "daemon"), Store: s, Rules: rules})
 }
 
 // withDaemon runs f with a client, and turns gRPC errors into plain ones.
@@ -43,7 +74,7 @@ func withDaemon(f func(pb.DaemonClient) error) error {
 	if err != nil {
 		return err
 	}
-	c, closeClient, err := daemonapi.Dial(socket)
+	c, closeClient, err := daemonapi.Dial(socket, daemonapi.ClientCLI)
 	if err != nil {
 		return err
 	}
@@ -51,7 +82,7 @@ func withDaemon(f func(pb.DaemonClient) error) error {
 	err = f(c)
 	if st, ok := status.FromError(err); ok && err != nil {
 		if st.Code() == codes.Unavailable {
-			return fmt.Errorf("can't reach the daemon at %s; start it with `llmnet daemon`", socket)
+			return fmt.Errorf("can't reach the daemon at %s; start it with `%s daemon`", socket, daemonapi.Command())
 		}
 		return fmt.Errorf("%s", st.Message())
 	}
@@ -72,20 +103,36 @@ func cmdRequest(ctx context.Context, args []string) error {
 	manifest := fs.String("openface-manifest", "", "OpenFace manifest JSON")
 	torrent := fs.String("torrent", "", "the model's .torrent file (default: the manifest's magnet link)")
 	fs.Parse(args)
-	if fs.NArg() != 0 || *manifest == "" {
-		return fmt.Errorf("usage: llmnet request --openface-manifest m.json [--torrent m.torrent]")
+	byName := fs.NArg() == 1 && *manifest == "" && *torrent == ""
+	if !byName && (fs.NArg() != 0 || *manifest == "") {
+		return fmt.Errorf("usage: llmnet request <name | model-id>, or request --openface-manifest m.json [--torrent m.torrent]")
 	}
 	req := &pb.RequestInstallRequest{}
 	var err error
-	if req.Manifest, err = os.ReadFile(*manifest); err != nil {
-		return err
-	}
-	if *torrent != "" {
-		if req.Torrent, err = os.ReadFile(*torrent); err != nil {
+	if byName {
+		c, err := catalog.Open()
+		if err != nil {
+			return err
+		}
+		var warnings []string
+		req.Manifest, req.Torrent, warnings, err = c.Prepare(ctx, fs.Arg(0))
+		for _, w := range warnings {
+			fmt.Fprintln(os.Stderr, "warning:", w)
+		}
+		if err != nil {
 			return err
 		}
 	} else {
-		warnMagnetOnly(ctx, req.Manifest)
+		if req.Manifest, err = os.ReadFile(*manifest); err != nil {
+			return err
+		}
+		if *torrent != "" {
+			if req.Torrent, err = os.ReadFile(*torrent); err != nil {
+				return err
+			}
+		} else {
+			warnMagnetOnly(ctx, req.Manifest)
+		}
 	}
 	return withDaemon(func(c pb.DaemonClient) error {
 		j, err := c.RequestInstall(ctx, req)
@@ -93,7 +140,7 @@ func cmdRequest(ctx context.Context, args []string) error {
 			return err
 		}
 		if j.State == pb.Job_STATE_PENDING_APPROVAL {
-			fmt.Fprintf(os.Stderr, "waiting for approval, code %s: run `llmnet approve %s`\n", j.Code, j.Id)
+			fmt.Fprintf(os.Stderr, "waiting for approval, code %s: run `%s`\n", j.Code, daemonapi.ApproveCommand(j.Id))
 		}
 		return printProto(j)
 	})
@@ -190,18 +237,24 @@ func cmdApprove(ctx context.Context, args []string) error {
 		}
 		fmt.Fprintf(os.Stderr, "  size:     %.1f MB in %d files\n  model ID: %s\n  expires:  in %s\n",
 			float64(j.SizeBytes)/1e6, j.FileCount, j.ModelId, time.Until(j.Expires.AsTime()).Round(time.Second))
+		if strings.HasPrefix(j.License, "llama") || j.License == "gemma" {
+			fmt.Fprintln(os.Stderr, "  note:     this license has conditions on use and sharing; read it before approving")
+		}
 		if j.Tier == "mirror_attested" {
 			fmt.Fprintln(os.Stderr, "  note:     a witness checked these files match the upstream commit; the publisher did not sign them")
 		}
+		if store.SystemInstalled() && os.Geteuid() != 0 {
+			return fmt.Errorf("approving needs root: run `%s`", daemonapi.ApproveCommand(j.Id))
+		}
 		if !confirm("Approve? [y/N] ") {
-			fmt.Fprintf(os.Stderr, "not approved; to refuse it, run `llmnet deny %s`\n", j.Id)
+			fmt.Fprintf(os.Stderr, "not approved; to refuse it, run `%s deny %s`\n", daemonapi.Command(), j.Id)
 			os.Exit(3)
 		}
 		j, err = c.Approve(ctx, &pb.ApproveRequest{JobId: j.Id, ModelId: j.ModelId})
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(os.Stderr, "approved; follow it with `llmnet status --wait %s`\n", j.Id)
+		fmt.Fprintf(os.Stderr, "approved; follow it with `%s status --wait %s`\n", daemonapi.Command(), j.Id)
 		return nil
 	})
 }
@@ -212,6 +265,19 @@ func cmdDeny(ctx context.Context, args []string) error {
 	}
 	return withDaemon(func(c pb.DaemonClient) error {
 		j, err := c.Deny(ctx, &pb.DenyRequest{JobId: args[0]})
+		if err != nil {
+			return err
+		}
+		return printProto(j)
+	})
+}
+
+func cmdCancel(ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return fmt.Errorf("usage: llmnet cancel <job-id>")
+	}
+	return withDaemon(func(c pb.DaemonClient) error {
+		j, err := c.Cancel(ctx, &pb.CancelRequest{JobId: args[0]})
 		if err != nil {
 			return err
 		}
