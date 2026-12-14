@@ -12,15 +12,16 @@ import (
 const Label = "org.llmnet.daemon"
 
 // User returns the standard-mode service file for goos, running binary: its
-// path under the home directory and the command that turns it on.
-func User(goos, binary string) (path, content, enable string, err error) {
+// path under home and the command that turns it on.
+func User(goos, home, binary string) (path, content, enable string, err error) {
 	if strings.ContainsAny(binary, "\n\r\"\\%$") {
 		return "", "", "", fmt.Errorf("the binary's path %q has characters a service file can't hold", binary)
 	}
 	switch goos {
 	case "darwin":
 		path = "Library/LaunchAgents/" + Label + ".plist"
-		return path, plist(binary, "", "daemon"), `launchctl bootstrap gui/$(id -u) "$HOME/` + path + `"`, nil
+		// launchd discards a job's messages unless it is told where to put them.
+		return path, plist(binary, "", home+"/Library/Logs/llmnet.log", "daemon"), `launchctl bootstrap gui/$(id -u) "$HOME/` + path + `"`, nil
 	case "linux":
 		path = ".config/systemd/user/llmnet.service"
 		return path, `[Unit]
@@ -38,7 +39,7 @@ WantedBy=default.target
 }
 
 // plist is a launchd job; user is empty for a LaunchAgent.
-func plist(binary, user string, args ...string) string {
+func plist(binary, user, log string, args ...string) string {
 	esc := func(s string) string {
 		var b strings.Builder
 		xml.EscapeText(&b, []byte(s))
@@ -58,8 +59,8 @@ func plist(binary, user string, args ...string) string {
 	out += "\t</array>\n"
 	if user != "" {
 		out += "\t<key>UserName</key><string>" + esc(user) + "</string>\n\t<key>GroupName</key><string>" + esc(user) + "</string>\n"
-		out += "\t<key>StandardErrorPath</key><string>/var/lib/llmnet/daemon.log</string>\n"
 	}
+	out += "\t<key>StandardErrorPath</key><string>" + esc(log) + "</string>\n"
 	return out + `	<key>RunAtLoad</key><true/>
 	<key>KeepAlive</key><true/>
 </dict>

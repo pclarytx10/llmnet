@@ -69,7 +69,7 @@ fi
 `
 		file := "/Library/LaunchDaemons/" + Label + ".plist"
 		service = `cat > ` + file + ` <<'PLIST'
-` + plist(daemonapi.SystemBinary, "llmnet", "daemon", "--system") + `PLIST
+` + plist(daemonapi.SystemBinary, "llmnet", store.SystemRoot+"/daemon.log", "daemon", "--system") + `PLIST
 chown root:wheel ` + file + `
 chmod 644 ` + file + `
 launchctl bootout system/` + Label + ` 2>/dev/null || true
