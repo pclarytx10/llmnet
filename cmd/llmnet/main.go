@@ -44,6 +44,7 @@ Usage:
   llmnet approve <job-id> | deny <job-id>
   llmnet cancel <job-id>   stop a waiting or downloading job
   llmnet jobs
+  llmnet status            which security mode this is, and whether the daemon runs
   llmnet status [--wait] <job-id>
   llmnet list
   llmnet path [--verify] <model-id>

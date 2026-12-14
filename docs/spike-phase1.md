@@ -355,8 +355,10 @@ Later the same day, on the code with search, policy and the parser sandbox:
       person's approval, and can't change policy or trust.
 - [ ] In higher security mode, the same holds for an agent with a shell
       running as the user. In standard mode, the docs and `llmnet status`
-      state that limit plainly. So far only the daemon's log states it;
-      `llmnet status` reports a job, not the mode (D1).
+      state that limit plainly. `llmnet status`, the approval prompts in the
+      terminal and window, `llmnet setup`, the README and the daemon's log
+      now do; the higher-security half is unit-tested but has had no outside
+      check.
 - [ ] Hostile manifests, names and files are fenced, refused, or crash
       only the sandboxed parser, never the daemon.
 - [x] Fuzzing runs in CI with no open crashes.
