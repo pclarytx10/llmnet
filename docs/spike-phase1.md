@@ -356,14 +356,16 @@ Later the same day, on the code with search, policy and the parser sandbox:
 
 ### 9. Releases
 
-- [ ] Reproducible builds for Linux and macOS (amd64, arm64).
+- [x] Reproducible builds for Linux and macOS (amd64, arm64):
+      `scripts/build.sh`, checked in CI on both.
 - [ ] Releases signed keyless from GitHub Actions, with an SBOM, and
-      verifiable with `llmnet verify` itself.
+      verifiable with `llmnet verify` itself. Built: the workflow, which makes
+      a draft release from a version tag. It has never run.
 - [ ] Packages: Homebrew tap and `.deb`; install script that checks the
-      signature.
-- [ ] CI on Linux and macOS runners, plus the existing vet, race tests
-      and govulncheck. Built: Linux CI runs vet, race tests, a short fuzz of
-      each parser and govulncheck. No macOS runner yet.
+      signature. Built: the `.deb`, installed in CI, and `scripts/install.sh`,
+      tested with a stand-in for cosign. The tap needs its own repository.
+- [x] CI on Linux and macOS runners, plus the existing vet, race tests
+      and govulncheck.
 
 ### 10. Gate B preparation
 

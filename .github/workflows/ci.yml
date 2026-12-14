@@ -26,6 +26,14 @@ jobs:
           done
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - run: sh scripts/check-reproducible.sh
+      - name: Test the install script and the .deb
+        run: |
+          sh scripts/test-install.sh
+          sh scripts/build.sh 0.0.0 dist
+          sh scripts/package-deb.sh 0.0.0 amd64 dist/llmnet-linux-amd64 deb
+          dpkg-deb --contents deb/*.deb
+          sudo dpkg -i deb/*.deb
+          test "$(llmnet version)" = 0.0.0
 
   macos:
     runs-on: macos-latest
@@ -38,3 +46,4 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
       - run: sh scripts/check-reproducible.sh
+      - run: sh scripts/test-install.sh
