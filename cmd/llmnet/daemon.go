@@ -22,21 +22,41 @@ import (
 	pb "github.com/pclarytx10/llmnet/internal/daemonpb"
 	"github.com/pclarytx10/llmnet/internal/netcheck"
 	"github.com/pclarytx10/llmnet/internal/openface"
+	"github.com/pclarytx10/llmnet/internal/store"
 	"github.com/pclarytx10/llmnet/internal/trust"
 )
 
-func cmdDaemon(ctx context.Context) error {
+func cmdDaemon(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("daemon", flag.ExitOnError)
+	system := fs.Bool("system", false, "higher-security mode: run as the llmnet user (see llmnet setup --system)")
+	fs.Parse(args)
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM) // how systemd and launchd stop it
 	defer stop()
-	s, err := openStore()
-	if err != nil {
-		return err
+	root, config, socket := "", "", ""
+	var err error
+	serve := daemonapi.Serve
+	if *system {
+		if !store.SystemInstalled() || os.Geteuid() == 0 {
+			return fmt.Errorf("--system runs as the llmnet user that `llmnet setup --system` creates, not as root")
+		}
+		syscall.Umask(0o022) // users read the installed models
+		root, config, socket = store.SystemRoot, store.SystemConfig, daemonapi.SystemSocket()
+		serve = daemonapi.ServeSystem
+	} else {
+		if store.SystemInstalled() {
+			return fmt.Errorf("this machine is set up in higher-security mode; its daemon is already a system service")
+		}
+		if root, err = store.DefaultRoot(); err != nil {
+			return err
+		}
+		if config, err = trust.ConfigDir(); err != nil {
+			return err
+		}
+		if socket, err = daemonapi.DefaultSocket(); err != nil {
+			return err
+		}
 	}
-	socket, err := daemonapi.DefaultSocket()
-	if err != nil {
-		return err
-	}
-	config, err := trust.ConfigDir()
+	s, err := store.Open(root)
 	if err != nil {
 		return err
 	}
@@ -44,7 +64,7 @@ func cmdDaemon(ctx context.Context) error {
 	if _, err := rules(); err != nil {
 		return err // better said at start than at the first request
 	}
-	return daemonapi.Serve(ctx, socket, daemon.Options{StateDir: filepath.Join(s.Root, "daemon"), Store: s, Rules: rules})
+	return serve(ctx, socket, daemon.Options{StateDir: filepath.Join(s.Root, "daemon"), Store: s, Rules: rules})
 }
 
 // withDaemon runs f with a client, and turns gRPC errors into plain ones.
@@ -119,7 +139,7 @@ func cmdRequest(ctx context.Context, args []string) error {
 			return err
 		}
 		if j.State == pb.Job_STATE_PENDING_APPROVAL {
-			fmt.Fprintf(os.Stderr, "waiting for approval, code %s: run `%s approve %s`\n", j.Code, daemonapi.Command(), j.Id)
+			fmt.Fprintf(os.Stderr, "waiting for approval, code %s: run `%s`\n", j.Code, daemonapi.ApproveCommand(j.Id))
 		}
 		return printProto(j)
 	})
@@ -218,6 +238,9 @@ func cmdApprove(ctx context.Context, args []string) error {
 			float64(j.SizeBytes)/1e6, j.FileCount, j.ModelId, time.Until(j.Expires.AsTime()).Round(time.Second))
 		if j.Tier == "mirror_attested" {
 			fmt.Fprintln(os.Stderr, "  note:     a witness checked these files match the upstream commit; the publisher did not sign them")
+		}
+		if store.SystemInstalled() && os.Geteuid() != 0 {
+			return fmt.Errorf("approving needs root: run `%s`", daemonapi.ApproveCommand(j.Id))
 		}
 		if !confirm("Approve? [y/N] ") {
 			fmt.Fprintf(os.Stderr, "not approved; to refuse it, run `%s deny %s`\n", daemonapi.Command(), j.Id)

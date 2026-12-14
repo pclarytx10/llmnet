@@ -34,15 +34,26 @@ import (
 // A manifest and a .torrent, each at the core's 16 MiB limit, plus framing.
 const maxMessage = 33 << 20
 
-// Serve runs the daemon on socket until ctx ends.
+// Serve runs a standard-mode daemon on socket until ctx ends: only the
+// user running it can connect.
 func Serve(ctx context.Context, socket string, o daemon.Options) error {
+	return serve(ctx, socket, o, false)
+}
+
+// ServeSystem runs a higher-security daemon, as its own user: any local user
+// can connect and ask, and only root can approve.
+func ServeSystem(ctx context.Context, socket string, o daemon.Options) error {
+	return serve(ctx, socket, o, true)
+}
+
+func serve(ctx context.Context, socket string, o daemon.Options, system bool) error {
 	// Two daemons on one state directory would both run its jobs.
 	unlock, err := lock(o.StateDir)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	l, err := listen(socket)
+	l, err := listen(socket, system)
 	if err != nil {
 		return err
 	}
@@ -53,12 +64,16 @@ func Serve(ctx context.Context, socket string, o daemon.Options) error {
 	}
 	defer m.Close()
 
-	s := grpc.NewServer(grpc.Creds(peerCreds{insecure.NewCredentials()}), grpc.MaxRecvMsgSize(maxMessage))
-	pb.RegisterDaemonServer(s, &server{m: m})
+	s := grpc.NewServer(grpc.Creds(peerCreds{insecure.NewCredentials(), system}), grpc.MaxRecvMsgSize(maxMessage))
+	pb.RegisterDaemonServer(s, &server{m: m, system: system})
 	stop := context.AfterFunc(ctx, s.Stop)
 	defer stop()
 	log.Printf("listening on %s", socket)
-	log.Print("standard mode: approvals hold against agents limited to MCP, not against an agent with a shell running as you")
+	if system {
+		log.Print("higher-security mode: only root can approve")
+	} else {
+		log.Print("standard mode: approvals hold against agents limited to MCP, not against an agent with a shell running as you")
+	}
 	if err := s.Serve(l); err != nil && ctx.Err() == nil {
 		return err
 	}
@@ -80,10 +95,15 @@ func lock(dir string) (func(), error) {
 	return func() { f.Close() }, nil
 }
 
-// listen makes the socket in a directory only this user can reach.
-func listen(socket string) (net.Listener, error) {
+// listen makes the socket in a directory this daemon's user owns: private in
+// standard mode, open to every user in higher-security mode.
+func listen(socket string, system bool) (net.Listener, error) {
+	dirMode, socketMode := os.FileMode(0o700), os.FileMode(0o600)
+	if system {
+		dirMode, socketMode = 0o755, 0o666
+	}
 	dir := filepath.Dir(socket)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return nil, err
 	}
 	st, err := os.Lstat(dir)
@@ -94,7 +114,7 @@ func listen(socket string) (net.Listener, error) {
 	if !st.IsDir() || !ok || int(sys.Uid) != os.Getuid() {
 		return nil, fmt.Errorf("%s must be a directory you own", dir)
 	}
-	if err := os.Chmod(dir, 0o700); err != nil {
+	if err := os.Chmod(dir, dirMode); err != nil {
 		return nil, err
 	}
 	// A socket left by a daemon that stopped is removed; a live one is not.
@@ -114,17 +134,18 @@ func listen(socket string) (net.Listener, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listen on %s (Unix socket paths are limited to about 100 characters): %w", socket, err)
 	}
-	if err := os.Chmod(socket, 0o600); err != nil {
+	if err := os.Chmod(socket, socketMode); err != nil {
 		l.Close()
 		return nil, err
 	}
 	return l, nil
 }
 
-// peerCreds refuses other users and records who connected. Its only job
-// besides that is the audit log: nothing is allowed because of who asks.
+// peerCreds records who connected, and in standard mode refuses other users.
+// The uid comes from the kernel. The process name is only a label.
 type peerCreds struct {
 	credentials.TransportCredentials
+	anyUser bool
 }
 
 type peerInfo struct {
@@ -134,7 +155,7 @@ type peerInfo struct {
 
 func (peerInfo) AuthType() string { return "peercred" }
 
-func (peerCreds) ServerHandshake(c net.Conn) (net.Conn, credentials.AuthInfo, error) {
+func (p peerCreds) ServerHandshake(c net.Conn) (net.Conn, credentials.AuthInfo, error) {
 	u, ok := c.(*net.UnixConn)
 	if !ok {
 		return nil, nil, errors.New("not a Unix socket")
@@ -153,7 +174,7 @@ func (peerCreds) ServerHandshake(c net.Conn) (net.Conn, credentials.AuthInfo, er
 	if perr != nil {
 		return nil, nil, perr
 	}
-	if info.caller.UID != os.Getuid() {
+	if !p.anyUser && info.caller.UID != os.Getuid() {
 		return nil, nil, fmt.Errorf("refusing uid %d", info.caller.UID)
 	}
 	return c, info, nil
@@ -188,7 +209,24 @@ func clientName(ctx context.Context) string {
 
 type server struct {
 	pb.UnimplementedDaemonServer
-	m *daemon.Manager
+	m      *daemon.Manager
+	system bool
+}
+
+// mayStop guards deny and cancel in higher-security mode, where other users
+// can connect: only root or whoever asked.
+func (s *server) mayStop(ctx context.Context, id string) error {
+	if !s.system {
+		return nil
+	}
+	owner, err := s.m.Submitter(id)
+	if err != nil {
+		return apiError(err, codes.Internal)
+	}
+	if uid := caller(ctx).UID; uid != 0 && uid != owner {
+		return status.Error(codes.PermissionDenied, "only root or the user who asked can do that")
+	}
+	return nil
 }
 
 func (s *server) RequestInstall(ctx context.Context, r *pb.RequestInstallRequest) (*pb.Job, error) {
@@ -197,7 +235,7 @@ func (s *server) RequestInstall(ctx context.Context, r *pb.RequestInstallRequest
 		return nil, apiError(err, codes.InvalidArgument)
 	}
 	if j.State == daemon.StatePending {
-		log.Printf("install request %s for %s is waiting: run `%s approve %s`", j.Code, j.Name, Command(), j.ID)
+		log.Printf("install request %s for %s is waiting: run `%s`", j.Code, j.Name, ApproveCommand(j.ID))
 	}
 	return toProto(j), nil
 }
@@ -245,6 +283,9 @@ func (s *server) InstallStatus(r *pb.GetJobRequest, stream grpc.ServerStreamingS
 }
 
 func (s *server) Approve(ctx context.Context, r *pb.ApproveRequest) (*pb.Job, error) {
+	if s.system && caller(ctx).UID != 0 {
+		return nil, status.Errorf(codes.PermissionDenied, "approving needs root: run `%s`", ApproveCommand(r.JobId))
+	}
 	j, err := s.m.Approve(r.JobId, r.ModelId, caller(ctx))
 	if err != nil {
 		return nil, apiError(err, codes.Internal)
@@ -254,6 +295,9 @@ func (s *server) Approve(ctx context.Context, r *pb.ApproveRequest) (*pb.Job, er
 }
 
 func (s *server) Deny(ctx context.Context, r *pb.DenyRequest) (*pb.Job, error) {
+	if err := s.mayStop(ctx, r.JobId); err != nil {
+		return nil, err
+	}
 	j, err := s.m.Deny(r.JobId, caller(ctx))
 	if err != nil {
 		return nil, apiError(err, codes.Internal)
@@ -263,6 +307,9 @@ func (s *server) Deny(ctx context.Context, r *pb.DenyRequest) (*pb.Job, error) {
 }
 
 func (s *server) Cancel(ctx context.Context, r *pb.CancelRequest) (*pb.Job, error) {
+	if err := s.mayStop(ctx, r.JobId); err != nil {
+		return nil, err
+	}
 	j, err := s.m.Cancel(r.JobId, caller(ctx))
 	if err != nil {
 		return nil, apiError(err, codes.Internal)

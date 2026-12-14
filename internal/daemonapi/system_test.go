@@ -1,0 +1,79 @@
+package daemonapi
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	"github.com/pclarytx10/llmnet/internal/daemon"
+	pb "github.com/pclarytx10/llmnet/internal/daemonpb"
+	"github.com/pclarytx10/llmnet/internal/store"
+)
+
+func TestSystemModeNeedsRootToApprove(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("run as an ordinary user")
+	}
+	dir, err := os.MkdirTemp("/tmp", "llmnet")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	s, err := store.Open(filepath.Join(dir, "store"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := os.ReadFile("../../testdata/openface/qwen2.5-0.5b-instruct-4bit.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	socket := filepath.Join(dir, "run", "d.sock")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	serveCtx, stop := context.WithCancel(ctx)
+	served := make(chan error, 1)
+	go func() {
+		served <- ServeSystem(serveCtx, socket, daemon.Options{StateDir: filepath.Join(dir, "state"), Store: s,
+			Fetch: func(context.Context, daemon.Source, string, func(int64, int64)) (string, error) {
+				t.Error("downloaded without root's approval")
+				return "", context.Canceled
+			}})
+	}()
+	defer func() {
+		stop()
+		if err := <-served; err != nil {
+			t.Error(err)
+		}
+		cancel()
+	}()
+	for start := time.Now(); ; time.Sleep(10 * time.Millisecond) {
+		if st, err := os.Stat(socket); err == nil && st.Mode().Perm() == 0o666 {
+			break
+		}
+		if time.Since(start) > 5*time.Second {
+			t.Fatal("no socket open to all users")
+		}
+	}
+	c, closeClient, err := Dial(socket, ClientCLI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeClient()
+	j, err := c.RequestInstall(ctx, &pb.RequestInstallRequest{Manifest: manifest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Approve(ctx, &pb.ApproveRequest{JobId: j.Id, ModelId: j.ModelId})
+	if status.Code(err) != codes.PermissionDenied || !strings.Contains(err.Error(), "approve "+j.Id) {
+		t.Fatalf("approve: %v", err)
+	}
+	// Whoever asked may withdraw it.
+	if got, err := c.Cancel(ctx, &pb.CancelRequest{JobId: j.Id}); err != nil || got.State != pb.Job_STATE_CANCELLED {
+		t.Fatal(got, err)
+	}
+}

@@ -35,7 +35,8 @@ Usage:
   llmnet install (--openface-manifest m.json | --bundle model.sig (--key key.pub | --identity ID --issuer URL)) [--yes] <quarantine-dir>
   llmnet attest (--openface-manifest m.json | --bundle model.sig (--key key.pub | --identity ID --issuer URL))
   llmnet trust [show | block ID | unblock ID | add-witness NAME KEY | remove-witness NAME]
-  llmnet daemon        run the daemon (standard mode)
+  llmnet setup [--system]   write a service file, or print the higher-security setup script
+  llmnet daemon [--system]  run the daemon
   llmnet search [--format gguf] [--max-gb N] [--license ID] [--all] [words...]   search the catalog
   llmnet request <name | model-id>   ask the daemon to install a catalog model
   llmnet request --openface-manifest m.json [--torrent m.torrent]   ask the daemon to install
@@ -73,8 +74,10 @@ func main() {
 		err = cmdAttest(os.Args[2:])
 	case "trust":
 		err = cmdTrust(os.Args[2:])
+	case "setup":
+		err = cmdSetup(os.Args[2:])
 	case "daemon":
-		err = cmdDaemon(ctx)
+		err = cmdDaemon(ctx, os.Args[2:])
 	case "search":
 		err = cmdSearch(ctx, os.Args[2:])
 	case "request":

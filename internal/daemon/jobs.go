@@ -100,8 +100,9 @@ type Job struct {
 // verified result, so it is verified again after a restart.
 type record struct {
 	Job
-	Manifest []byte `json:"manifest"`
-	Torrent  []byte `json:"torrent,omitempty"`
+	Submitter int    `json:"submitter"` // uid that asked
+	Manifest  []byte `json:"manifest"`
+	Torrent   []byte `json:"torrent,omitempty"`
 }
 
 // Options configure a Manager.
@@ -246,7 +247,7 @@ func (m *Manager) Submit(req Request, c Caller) (Job, error) {
 			License: v.attested.License, SizeBytes: v.size, FileCount: len(v.attested.Files),
 			Created: now, Expires: now.Add(ApprovalTTL),
 		},
-		Manifest: req.Manifest, Torrent: req.Torrent,
+		Submitter: c.UID, Manifest: req.Manifest, Torrent: req.Torrent,
 	}
 	if err := m.audit("submit", r, c, ""); err != nil {
 		return Job{}, err
@@ -344,6 +345,17 @@ func (m *Manager) Cancel(id string, c Caller) (Job, error) {
 		stop()
 	}
 	return r.Job, nil
+}
+
+// Submitter is the uid that asked for a job.
+func (m *Manager) Submitter(id string) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.jobs[id]
+	if !ok {
+		return 0, ErrNotFound
+	}
+	return r.Submitter, nil
 }
 
 // Get returns one job.

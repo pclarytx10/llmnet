@@ -4,6 +4,8 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+
+	"github.com/pclarytx10/llmnet/internal/store"
 )
 
 // Command is what a person types to run this binary: "llmnet" when that is
@@ -24,4 +26,14 @@ func Command() string {
 		return "'" + strings.ReplaceAll(exe, "'", `'\''`) + "'"
 	}
 	return exe
+}
+
+// ApproveCommand is what a person runs to approve job id. In higher-security
+// mode it is the root-owned binary under sudo, with -k so that a cached
+// password from earlier doesn't answer for them.
+func ApproveCommand(id string) string {
+	if store.SystemInstalled() {
+		return "sudo -k " + SystemBinary + " approve " + id
+	}
+	return Command() + " approve " + id
 }

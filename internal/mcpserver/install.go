@@ -66,7 +66,7 @@ func jobOutput(j *pb.Job) JobOutput {
 	switch j.State {
 	case pb.Job_STATE_PENDING_APPROVAL:
 		out.Expires = j.Expires.AsTime().Format(time.RFC3339)
-		out.NextStep = fmt.Sprintf("A person has to approve this. Ask the user to run `%s approve %s` in their own terminal and check it shows code %s. Don't run it yourself. Then call install_status.", daemonapi.Command(), j.Id, j.Code)
+		out.NextStep = fmt.Sprintf("A person has to approve this. Ask the user to run `%s` in their own terminal and check it shows code %s. Don't run it yourself. Then call install_status.", daemonapi.ApproveCommand(j.Id), j.Code)
 	case pb.Job_STATE_DOWNLOADING, pb.Job_STATE_INSTALLING:
 		out.NextStep = "Approved. Call install_status again later."
 	case pb.Job_STATE_INSTALLED:

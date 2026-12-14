@@ -65,7 +65,7 @@ func (c *Client) WithRules(r *trust.Rules) *Client {
 
 // Open returns the default catalog client under the user's own rules.
 func Open() (*Client, error) {
-	root, err := store.DefaultRoot()
+	root, err := store.UserRoot()
 	if err != nil {
 		return nil, err
 	}

@@ -72,10 +72,13 @@ func (r *Rules) Check(modelID, tier, license string, size int64) error {
 	return nil
 }
 
-// ConfigDir is where trust.json and policy.toml live in standard mode.
+// ConfigDir is where trust.json and policy.toml live.
 func ConfigDir() (string, error) {
 	if d := os.Getenv("LLMNET_CONFIG"); d != "" {
 		return d, nil
+	}
+	if store.SystemInstalled() {
+		return store.SystemConfig, nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
