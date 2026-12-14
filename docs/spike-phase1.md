@@ -173,8 +173,8 @@ terminal over SSH.
       store, seeding, and the gRPC API (D6).
 - [ ] Two modes (D1). Built: `llmnet setup` writes a launchd agent or systemd
       user unit; `llmnet setup --system` prints a root script for the
-      `llmnet` user, a system service and `sudo llmnet approve`. Not yet run
-      on either platform.
+      `llmnet` user, a system service and `sudo llmnet approve`. Tested on
+      Ubuntu 24.04 in an LXD container; not yet run on macOS.
 - [ ] Migration from standard to higher security, re-verifying every model.
 - [ ] CLI and MCP server become thin clients of the daemon. `llmnet
       install` without a daemon stays available for tests and scripts.
@@ -244,8 +244,7 @@ terminal over SSH.
 ### 6. Install pipeline hardening
 
 - [x] Parser sandbox: weight and JSON checks run in a separate process with no
-      network or file access, seccomp on Linux, `sandbox-exec` on macOS. The
-      Linux filter has not been run yet.
+      network or file access, seccomp on Linux, `sandbox-exec` on macOS.
 - [ ] Full checks. Built: safetensors tensors cover the data exactly and match
       their shapes; GGUF header walked with bounds; JSON must be valid. Not
       yet: config and tokenizer schemas, chat template parsing, GGUF tensor
