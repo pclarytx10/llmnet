@@ -4,7 +4,7 @@ Status: draft · December 2026
 
 ## Summary
 
-This is an open-source peer-to-peer network that distributes open-weight LLMs. It uses BitTorrent swarms and HTTPS web seeds. Instead of a blockchain, signed transparency logs record who published what: Sigstore's Rekor today, and llmnet's own log from Phase 2. The MVP's mirror-attested models are in neither. An MCP server lets coding agents search for, verify and (with a person's approval) install models. A native transport, chunk dedupe, Tor anonymity and Nostr gossip come later, and are described in the [appendix](#appendix-later-work).
+This is an open-source peer-to-peer network that distributes open-weight LLMs. It uses BitTorrent swarms and HTTPS web seeds. Signed transparency logs record who published what: Sigstore's Rekor today, and llmnet's own log from Phase 2. The MVP's mirror-attested models are in neither. An MCP server lets coding agents search for, verify and (with a person's approval) install models. A native transport, chunk dedupe, Tor anonymity and Nostr gossip come later, and are described in the [appendix](#appendix-later-work).
 
 The central design bet: **agent-safe installs are the product.** Peer-to-peer distribution of model weights already exists (see [Related projects](#related-projects)), and model signing already has a standard (OpenSSF Model Signing). No existing MCP server downloads models peer-to-peer or checks who published them. llmnet's main contribution is the layer between a coding agent and a swarm of strangers: publisher verification, trust policy and human-approved installs.
 
@@ -19,7 +19,6 @@ The central design bet: **agent-safe installs are the product.** Peer-to-peer di
 ## Non-goals
 
 - **Distributed inference or training.** Petals and similar projects cover that. This network only moves weights.
-- **A token, cryptocurrency or paid incentive layer.** See [Alternatives considered](#alternatives-considered).
 - **Hosting closed or license-violating weights.** The network can't stop this, but clients and official trust lists won't surface them.
 - **Judging model quality.** Benchmarks and evals belong in other tools. The network only carries signed metadata that points to them.
 
@@ -37,7 +36,7 @@ Today almost all open-weight models come from one place, the Hugging Face Hub. T
 | OpenSSF model_signing / Sigstore | Signatures and a transparency log for ML models | Manifest signing and the log design |
 | Nostr | Signed events relayed by servers anyone can run | Publisher identity and announcements |
 | Tor / Arti | Onion routing; Arti is the Rust implementation | Anonymous transport |
-| Petals, Bittensor, Filecoin | Distributed inference, incentive networks, paid storage | Mostly lessons on what incentives cost |
+| Petals | Distributed inference across volunteer machines | A different problem: this network only moves weights |
 
 What's new here is the combination of two things: a trust layer that records provenance, and an MCP interface safe enough to hand to an autonomous agent.
 
@@ -56,13 +55,10 @@ A December 2026 scan found several projects that share LLM weights over BitTorre
 | [Weightless](https://github.com/iksnerd/weightless) | Go BitTorrent v1+v2 tracker, CLI and library | Early | Transport only |
 | [ossllms](https://pypi.org/project/ossllms/) | SDK and CLI for a torrent-based model preservation network | Unclear | No provenance layer |
 
-### Decentralized model hubs
+### IPFS model loaders
 
 | Project | Approach | Status |
 | --- | --- | --- |
-| [DeHug](https://pypi.org/project/dehug/) | IPFS/Filecoin storage with a smart-contract registry and a Transformers-like SDK | Hackathon stage |
-| [SiaHub](https://forum.sia.tech/t/large-grant-siahub-a-hugging-face-compatible-model-hub-backed-by-sia/1099) | Hugging Face-compatible hub backed by the Sia network | Grant proposal |
-| [OpenGradient model hub](https://www.theblock.co/amp/post/322677/opengradient-launches-decentralized-ai-model-hub-challenging-traditional-platforms) | P2P storage of weights and metadata | Launched; adoption unclear |
 | [from-ipfs](https://pypi.org/project/from-ipfs/), [transformers-ipfs](https://pypi.org/project/transformers-ipfs/) | Load models through `ipfs://` URIs | Small libraries |
 
 ### Building blocks to reuse
@@ -477,12 +473,10 @@ The protocol is neutral, but the project isn't. Moderation happens in the trust 
 
 ## Alternatives considered
 
-A blockchain was the main alternative for the registry. It was rejected because a transparency log with witnesses gives the same tamper evidence with no token, fees or consensus layer.
+The registry needs a history that can't be quietly rewritten. A transparency log with witnesses gives that. These are the other options considered.
 
 | Option | What it would give | Why not (or not yet) |
 | --- | --- | --- |
-| Blockchain registry (Ethereum L2 or a custom chain) | Global ordering, censorship-resistant names | Gas fees to publish; on-chain data is public forever and links identities; adds a token or a dependency on one chain; a log with witnesses already prevents equivocation |
-| Token incentives for seeding (Filecoin-style) | Pays seeders, so popular models stay available | Draws speculation and fake seeders; possible securities law exposure; proving storage is complex. Revisit only if availability fails without it |
 | IPFS as the transport | Existing network and tooling | DHT is slow for content split into millions of chunks; weak bulk throughput. Instead, keep it compatible through CIDs (IPFS content IDs) in the manifest |
 | BitTorrent v2 only | Mature clients, huge seeder base | Adopted as the default back end. It lacks real encryption, Tor safety and chunk dedupe, so a [native back end](#native-back-end-rust-sidecar) stays as later work |
 | Fork OpenFace | Working network and code on day one | Its code changes daily, so a fork would fall behind immediately. We'd also inherit its central catalog and built-in witness keys. Instead, join its swarms and contribute upstream |
@@ -490,8 +484,6 @@ A blockchain was the main alternative for the registry. It was rejected because 
 | Rust throughout | One language. iroh, Arti and Hugging Face's parsers are native | No mature Rust BitTorrent v2 library. C++ libtorrent bindings would complicate the build. Rust is used for the native sidecar instead |
 | A central signed index (like a Linux package repository) | Simple and fast | Single point of control and takedown. A log with several operators keeps the simplicity and removes the single point |
 | Nostr as the only registry | Simple signed events relayed by anyone | No guarantee of a single history. Kept for announcements and gossip, [later](#nostr-gossip) |
-
-**When a blockchain would make sense:** if the project later needs global, censorship-resistant name ownership (for example, first come first served handles), then anchoring periodic log checkpoints to a public chain is a cheap add-on. It doesn't need a project token.
 
 ## Roadmap and MVP milestones
 

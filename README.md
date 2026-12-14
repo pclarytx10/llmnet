@@ -55,7 +55,7 @@ A native transport with chunk dedupe, Tor anonymity and Nostr gossip are not goa
 
 ### Non-goals
 
-Distributed inference or training, a token or incentive layer, hosting closed or license-violating weights, and judging model quality.
+Distributed inference or training, hosting closed or license-violating weights, and judging model quality.
 
 ## Design at a glance
 
@@ -126,7 +126,6 @@ Coding agents speed up the parts that are mostly writing code: the MCP tools, CL
 - **[llama.garden](https://www.reddit.com/r/LocalLLaMA/comments/1v2glcx/torrents_arrived/)** publishes torrents pinned to Hugging Face commits.
 - **[sigstore/model-transparency](https://github.com/sigstore/model-transparency)** is OpenSSF's model-signing library. llmnet uses its signature format.
 - **[iroh-blobs](https://docs.iroh.computer/protocols/blobs.md)** provides BLAKE3 verified streaming, and is the candidate for a later native transport.
-- **[DeHug](https://pypi.org/project/dehug/)** pairs IPFS storage with a smart-contract registry.
 - **[ollama-mcp](https://github.com/rawveg/ollama-mcp)** lets agents manage models through a central hub.
 
 None of these combines P2P distribution with signed provenance and agent installs that require human approval. See [docs/design.md](docs/design.md#related-projects) for the full comparison.
