@@ -293,10 +293,13 @@ Later the same day, on the code with search, policy and the parser sandbox:
 
 - [x] Parser sandbox: weight and JSON checks run in a separate process with no
       network or file access, seccomp on Linux, `sandbox-exec` on macOS.
-- [ ] Full checks. Built: safetensors tensors cover the data exactly and match
-      their shapes; GGUF header walked with bounds; JSON must be valid. Not
-      yet: config and tokenizer schemas, chat template parsing, GGUF tensor
-      sizes.
+- [x] Full checks: safetensors tensors cover the data exactly and match
+      their shapes; GGUF header walked with bounds, and each tensor's size
+      fits in the file without overlapping; config and tokenizer files have
+      the types runtimes rely on; chat templates must close their tags and
+      may not reach for Python internals. The template check is a list of
+      known tricks, not a proof, so runtimes should still sandbox templates.
+      Five published models passed (2026-12-14), three of them GGUF.
 - [x] Go fuzz targets for the weight, manifest, bundle, policy and catalog
       parsers, run briefly in CI.
 - [ ] Store: reflink or hard link from quarantine where the filesystem
