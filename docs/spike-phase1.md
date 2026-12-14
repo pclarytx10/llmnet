@@ -198,9 +198,10 @@ Later the same day, on the code with search, policy and the parser sandbox:
       from the old store. Run on Ubuntu 24.04 (2026-12-14), not yet on macOS.
 - [ ] CLI and MCP server become thin clients of the daemon. `llmnet
       install` without a daemon stays available for tests and scripts.
-- [ ] Jobs survive restarts: resume downloads from quarantine, re-verify
-      before promoting. Built: jobs are persisted, and approved ones are
-      verified again and resumed. Reuse of a partial download is not tested.
+- [x] Jobs survive restarts: resume downloads from quarantine, re-verify
+      before promoting. Done: jobs are persisted, approved ones are verified
+      again and resumed, and finished pieces in quarantine are not downloaded
+      twice. Tested with a local seeder.
 - [ ] Audit log: every MCP and CLI call with the caller's name and
       process, appended locally (design rule 7). Rate limits per caller.
       Built: the daemon logs requests, decisions, results and reads (repeats
@@ -305,7 +306,7 @@ Later the same day, on the code with search, policy and the parser sandbox:
 
 ### 7. Transport
 
-- [ ] Resume from quarantine after a restart.
+- [x] Resume from quarantine after a restart.
 - [ ] Ban peers and web seeds that send bad pieces; report them.
 - [ ] Bandwidth and disk limits; seeding opt-in, verified files only,
       trusted and not blocked (design: moderation).

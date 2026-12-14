@@ -808,3 +808,34 @@ func TestLocalInstall(t *testing.T) {
 		t.Fatal("installed altered files")
 	}
 }
+
+// What a download had when the daemon stopped is still there for it after.
+func TestQuarantineSurvivesRestart(t *testing.T) {
+	e := newEnv(t)
+	started := make(chan struct{})
+	var found atomic.Bool
+	e.opts.Fetch = func(ctx context.Context, _ Source, q string, _ func(int64, int64)) (string, error) {
+		marker := filepath.Join(q, "partial")
+		if e.fetches.Add(1) == 1 {
+			os.MkdirAll(q, 0o700)
+			os.WriteFile(marker, []byte("x"), 0o600)
+			close(started)
+			<-ctx.Done()
+			return "", ctx.Err()
+		}
+		_, err := os.Stat(marker)
+		found.Store(err == nil)
+		os.Remove(marker)
+		return q, e.write(q)
+	}
+	m := e.open()
+	j := e.submit(m, e.manifest(nil))
+	if _, err := m.Approve(j.ID, j.ModelID, me); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	m.Close()
+	if got := wait(t, e.open(), j.ID); got.State != StateInstalled || !found.Load() {
+		t.Fatal(got.State, got.Error, found.Load())
+	}
+}
