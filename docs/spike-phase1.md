@@ -257,9 +257,11 @@ Later the same day, on the code with search, policy and the parser sandbox:
       models with a trusted signature unless asked. Not yet: architecture,
       parameters, quantization, task and `min_tier` filters.
 - [ ] `inspect_model`: signed fields only, trust path, source health
-      (seeders, web seeds), estimated download time.
-- [ ] `check_fit`: local VRAM/RAM/disk against the model's size and
-      quantization.
+      (seeders, web seeds), estimated download time. Built: all but the time
+      estimate; seeders are the catalog's claim and web seeds aren't probed.
+- [x] `check_fit`: local VRAM/RAM/disk against the model's size and
+      quantization. An estimate from file sizes: weights plus 20%. GPU memory
+      is read from `nvidia-smi` only, and is untested on real GPU hardware.
 - [x] Untrusted text. Search returns only fields limited to the characters
       repo names use, and never summaries or tags; fuzzed.
 
@@ -269,7 +271,7 @@ Later the same day, on the code with search, policy and the parser sandbox:
       `install_status`, as daemon clients. `install_model` takes a model ID or
       name from search, or a manifest path. No `dry_run` yet.
 - [x] `search_models`.
-- [ ] `remove_model`, `inspect_model` and `check_fit`. Built: `remove_model`.
+- [x] `remove_model`, `inspect_model` and `check_fit`.
 - [ ] `get_model_path` adds suggested settings for llama.cpp, vLLM and
       Ollama.
 - [ ] Contract tests: every tool's output schema, no free text, tier on

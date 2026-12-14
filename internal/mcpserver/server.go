@@ -124,6 +124,14 @@ func New() *mcp.Server {
 		Description: "Search the model catalog on this machine; the query never leaves it. By default returns only installable models with a trusted witness signature. Returns fixed fields only, never model cards.",
 	}, searchTool)
 	mcp.AddTool(s, &mcp.Tool{
+		Name:        "inspect_model",
+		Description: "Everything known about one catalog model before installing: signed files and sizes, who attests them, what that does and does not prove, whether policy allows it, and what approval protects against here. Read-only.",
+	}, inspectTool)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "check_fit",
+		Description: "Estimate whether this machine has the disk, memory and GPU memory for a catalog model, from its file sizes. Read-only.",
+	}, fitTool)
+	mcp.AddTool(s, &mcp.Tool{
 		Name:        "install_model",
 		Description: "Ask to install a model found with search_models, or from a signed OpenFace manifest. Downloads nothing by itself: it creates a job that the user must approve at their own terminal. Needs the llmnet daemon to be running. Returns typed fields and the next step.",
 	}, installModelTool)
