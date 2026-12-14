@@ -378,9 +378,10 @@ Later the same day, on the code with search, policy and the parser sandbox:
 
 ### 11. Docs
 
-- [ ] Quickstart for people, and MCP setup snippets for coding agents.
-- [ ] Plain-language explanation of tiers, approvals and what verification
-      does not catch (backdoored weights).
+- [x] Quickstart for people, and MCP setup snippets for coding agents:
+      [quickstart.md](quickstart.md).
+- [x] Plain-language explanation of tiers, approvals and what verification
+      does not catch (backdoored weights): [trust.md](trust.md).
 
 ## Suggested order
 
