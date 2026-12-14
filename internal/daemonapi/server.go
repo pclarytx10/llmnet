@@ -259,7 +259,8 @@ func (s *server) RequestInstall(ctx context.Context, r *pb.RequestInstallRequest
 	return toProto(j), nil
 }
 
-func (s *server) GetJob(_ context.Context, r *pb.GetJobRequest) (*pb.Job, error) {
+func (s *server) GetJob(ctx context.Context, r *pb.GetJobRequest) (*pb.Job, error) {
+	s.m.Read("GetJob", r.JobId, caller(ctx))
 	j, err := s.m.Get(r.JobId)
 	if err != nil {
 		return nil, apiError(err, codes.Internal)
@@ -267,7 +268,8 @@ func (s *server) GetJob(_ context.Context, r *pb.GetJobRequest) (*pb.Job, error)
 	return toProto(j), nil
 }
 
-func (s *server) ListJobs(context.Context, *pb.ListJobsRequest) (*pb.ListJobsResponse, error) {
+func (s *server) ListJobs(ctx context.Context, _ *pb.ListJobsRequest) (*pb.ListJobsResponse, error) {
+	s.m.Read("ListJobs", "", caller(ctx))
 	out := &pb.ListJobsResponse{}
 	for _, j := range s.m.List() {
 		out.Jobs = append(out.Jobs, toProto(j))
@@ -276,6 +278,7 @@ func (s *server) ListJobs(context.Context, *pb.ListJobsRequest) (*pb.ListJobsRes
 }
 
 func (s *server) InstallStatus(r *pb.GetJobRequest, stream grpc.ServerStreamingServer[pb.Job]) error {
+	s.m.Read("InstallStatus", r.JobId, caller(stream.Context()))
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
 	var last *pb.Job
@@ -370,7 +373,7 @@ func apiError(err error, otherwise codes.Code) error {
 		code = codes.PermissionDenied
 	case errors.Is(err, authz.ErrNoDialog):
 		code = codes.FailedPrecondition
-	case errors.Is(err, daemon.ErrBusy), errors.Is(err, daemon.ErrPrompting):
+	case errors.Is(err, daemon.ErrBusy), errors.Is(err, daemon.ErrPrompting), errors.Is(err, daemon.ErrRate), errors.Is(err, daemon.ErrAskedTooOften):
 		code = codes.ResourceExhausted
 	case errors.Is(err, store.ErrAlreadyInstalled):
 		code = codes.AlreadyExists

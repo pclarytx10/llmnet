@@ -1,0 +1,66 @@
+package daemon
+
+import (
+	"errors"
+	"time"
+)
+
+// Limits are per uid, the only thing about a caller that the daemon can rely
+// on. A process name or client label is whatever the caller says.
+const (
+	// maxPendingPerUser leaves room for another user's request among the
+	// maxPending that can wait at once.
+	maxPendingPerUser = 3
+	// maxPerHour stops cancel-and-ask-again from raising prompt after prompt.
+	maxPerHour = 20
+	// maxPrompts is how often one job can open the approval dialog.
+	maxPrompts = 3
+	// readQuiet is how long a repeated read stays out of the audit log, so
+	// that polling doesn't fill it.
+	readQuiet = time.Minute
+)
+
+var (
+	ErrRate          = errors.New("too many install requests in the last hour; try again later")
+	ErrAskedTooOften = errors.New("the approval dialog has been shown too often for this job; deny it, or approve it as root")
+)
+
+// underRate records a new request by uid, or reports that it has made too
+// many. It is called with m.mu held.
+func (m *Manager) underRate(uid int) error {
+	now := m.opts.Now()
+	recent := m.submitted[uid][:0]
+	for _, t := range m.submitted[uid] {
+		if now.Sub(t) < time.Hour {
+			recent = append(recent, t)
+		}
+	}
+	if len(recent) >= maxPerHour {
+		m.submitted[uid] = recent
+		return ErrRate
+	}
+	m.submitted[uid] = append(recent, now)
+	return nil
+}
+
+// Read notes in the audit log that a caller looked at jobs: what it called,
+// and the job if it named one that exists.
+func (m *Manager) Read(what, id string, c Caller) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r := m.jobs[id]
+	if r == nil {
+		id = ""
+	}
+	type key struct {
+		uid              int
+		client, what, id string
+	}
+	k := key{c.UID, c.Client, what, id}
+	now := m.opts.Now()
+	if last, ok := m.reads[k]; ok && now.Sub(last) < readQuiet {
+		return
+	}
+	m.reads[k] = now
+	m.audit("read", r, c, what)
+}

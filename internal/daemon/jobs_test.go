@@ -229,15 +229,80 @@ func TestApprovalIsBoundAndExpires(t *testing.T) {
 	}
 }
 
-func TestPendingLimit(t *testing.T) {
+func TestLimits(t *testing.T) {
 	e := newEnv(t)
 	m := e.open()
-	for i := range maxPending + 1 {
-		e.files["config.json"] = fmt.Appendf(nil, `{"n":%d}`, i)
-		_, err := m.Submit(Request{Manifest: e.manifest(nil)}, me)
-		if want := i == maxPending; errors.Is(err, ErrBusy) != want {
-			t.Fatalf("request %d: %v", i, err)
+	n := 0
+	ask := func(c Caller) (Job, error) {
+		n++
+		e.files["config.json"] = fmt.Appendf(nil, `{"n":%d}`, n)
+		return m.Submit(Request{Manifest: e.manifest(nil)}, c)
+	}
+	other := Caller{UID: 502}
+	for range maxPendingPerUser {
+		if _, err := ask(me); err != nil {
+			t.Fatal(err)
 		}
+	}
+	if _, err := ask(me); !errors.Is(err, ErrBusy) {
+		t.Fatal("one user's share:", err)
+	}
+	for range maxPending - maxPendingPerUser {
+		if _, err := ask(other); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := ask(other); !errors.Is(err, ErrBusy) {
+		t.Fatal("all together:", err)
+	}
+
+	// Cancelling and asking again runs out too.
+	for _, j := range m.List() {
+		m.Cancel(j.ID, me)
+	}
+	for i := maxPendingPerUser; i < maxPerHour; i++ {
+		j, err := ask(me)
+		if err != nil {
+			t.Fatal(i, err)
+		}
+		m.Cancel(j.ID, me)
+	}
+	if _, err := ask(me); !errors.Is(err, ErrRate) {
+		t.Fatal("hourly:", err)
+	}
+	e.now = e.now.Add(time.Hour)
+	j, err := ask(me)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	no := func(Job) error { return errors.New("no") }
+	for range maxPrompts {
+		if _, err := m.ApproveAsking(j.ID, j.ModelID, me, no); errors.Is(err, ErrAskedTooOften) {
+			t.Fatal("too soon")
+		}
+	}
+	if _, err := m.ApproveAsking(j.ID, j.ModelID, me, no); !errors.Is(err, ErrAskedTooOften) {
+		t.Fatal(err)
+	}
+}
+
+func TestReadsAreLoggedWithoutFlooding(t *testing.T) {
+	e := newEnv(t)
+	m := e.open()
+	j := e.submit(m, e.manifest(nil))
+	for range 50 {
+		m.Read("GetJob", j.ID, me)
+		m.Read("GetJob", "made up", me)
+	}
+	e.now = e.now.Add(readQuiet)
+	m.Read("GetJob", j.ID, me)
+	b, err := os.ReadFile(filepath.Join(e.opts.StateDir, "audit.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(b), `"action":"read"`); got != 3 || strings.Contains(string(b), "made up") {
+		t.Fatal(got, string(b))
 	}
 }
 

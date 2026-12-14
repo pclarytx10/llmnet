@@ -94,7 +94,7 @@ type VerifyOutput struct {
 // New builds the MCP server.
 func New() *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "llmnet", Version: Version}, nil)
-	s.AddReceivingMiddleware(fenceErrors)
+	s.AddReceivingMiddleware(fenceErrors, logCalls)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "model_id",
 		Description: "Compute the llmnet model ID of a local model directory. Read-only.",
