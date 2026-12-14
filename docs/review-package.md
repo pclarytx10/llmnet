@@ -84,7 +84,7 @@ To try higher security, use a throwaway machine or container: `llmnet setup --sy
 - One witness operator (OpenFace), and no llmnet witness or transparency log.
 - Standard mode does not stop an agent with a shell, by design.
 - No limit on connections to the system socket.
-- The audit log is a local file, written by the daemon, with no tamper evidence. Commands that don't use the daemon are not in it.
+- The audit logs are local files with no tamper evidence: the daemon's, and the CLI's and MCP server's in the user's own store, which the user can edit. Commands run as root are only in the daemon's, if they reach it.
 - Linux has no approval window or polkit prompt.
 - The macOS dialog and window wording about the upstream check haven't been looked at on screen, and the window hasn't run from a launch agent.
 - `migrate` has run on Linux only.
