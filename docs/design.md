@@ -416,17 +416,21 @@ A *model ID* is the SHA-256 of a model's canonical file list (see Model manifest
 | `remove_model` | model ID | Confirmation | Deletes after the user confirms |
 | `check_network` | optional host list | Per host: `ok`, `block_page`, `tls_intercepted`, `dns_blocked` or `unreachable`, with advice for the user | None |
 
+Until search exists, `install_model` takes the path of a signed manifest, and optionally its `.torrent`, instead of a model ID.
+
 ### Agent-safety rules
 
 1. **No free text from publishers goes into tool results.** Model cards are summarized into fixed fields such as license, intended use and languages, and stay readable only through the human UI. A `card_url` field lets a person open it.
 2. **Fields that might contain text are fenced.** Names and descriptions are length-limited, stripped of control characters, and marked as `untrusted_text` in the schema.
 3. **Every install is confirmed by a person**, outside the agent. The confirmation shows the name, trust tier, publisher or witness, trust path, size and license, through the OS notification system or the client UI. It is never a tool result the agent can answer.
     - In standard mode, a desktop window or `llmnet approve <job>` approves. In higher-security mode, approving needs the user's password or fingerprint: polkit on Linux, Authorization Services on macOS, or `sudo llmnet approve <job>` without a desktop. A click alone is never enough there, since user processes can click dialogs or send keystrokes.
+    - On macOS the custom right caches nothing (`timeout 0`), and the daemon checks its definition before every approval and refuses if it differs: any local user can register a right that doesn't exist yet.
     - The details window shows a short code that the authentication prompt repeats. Approvals expire after 10 minutes and cover one job and one model ID.
     - The daemon treats every caller as possibly an agent. It can't reliably tell an agent from a person, so it doesn't try: installs outside policy, policy and trust changes, and removals need an approval whoever asks.
 4. **Policy file.** `~/.config/llmnet/policy.toml` can allow automatic installs only from specific trust lists, below a size limit and under specific licenses. Agents can't edit it through MCP. In higher-security mode it is `/etc/llmnet/policy.toml`, owned by the `llmnet` user, so agents can't edit it from a shell either.
-5. **Never runs code.** No tool runs a script, sets up a Python environment, or follows `trust_remote_code`.
-6. **Rate limits and audit log.** Every MCP call is logged locally with the requesting client's name. The caller's uid and process name are labels for the log, never authorization.
+5. **The caller chooses the model, not the trust or the sources.** The daemon checks signatures against its own trust list, never a key the request carries, and takes web seeds and trackers from the signed manifest. A supplied `.torrent` only counts if it matches the signed infohash.
+6. **Never runs code.** No tool runs a script, sets up a Python environment, or follows `trust_remote_code`.
+7. **Rate limits and audit log.** Every MCP call is logged locally with the requesting client's name. The caller's uid and process name are labels for the log, never authorization.
 
 ### Search index
 

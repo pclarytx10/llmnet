@@ -83,9 +83,8 @@ These block the work streams below. Each needs a short write-up in
           required every time (no `_keep`).
         - macOS: Authorization Services with a custom right that requires
           the session owner to authenticate (password or Touch ID). The
-          system draws the dialog and hands the result to the daemon.
-          Spike this first (about a day) to confirm the daemon can verify
-          it.
+          system draws the dialog and hands the result to the daemon
+          (confirmed by the spike).
         - No desktop (SSH, headless): `sudo llmnet approve <job>`.
       - **Both modes:** the details window shows a short code (for
         example `K7-QX`) that the authentication prompt repeats, so the
@@ -147,6 +146,28 @@ These block the work streams below. Each needs a short write-up in
 
 ### 1. Daemon (`llmnetd`)
 
+Progress (2026-12-13): the core is in `internal/daemon`: persisted install
+jobs, an approval gate (10-minute expiry, bound to one job and model ID),
+re-verification after a restart and an append-only audit log, with tests.
+It accepts only OpenFace manifests signed by its own witness keys, and takes
+web seeds and trackers from the signed manifest, not from the caller. The gRPC
+API (`proto/llmnet/daemon/v1`, standard-mode socket, peer credentials) and the
+`daemon`, `request`, `approve`, `deny`, `jobs` and `status` commands work.
+The MCP server's `install_model` and `install_status`
+are clients of the same API. Still to do: the desktop notification, service files,
+higher-security mode and per-caller limits (today there is one limit of 5
+waiting requests), and a way to cancel a download once approved.
+
+First live run (2026-12-13, macOS, Qwen2.5-0.5B from its OpenFace `.torrent`):
+request, approve at the terminal, installed in under 10 s, and `path --verify`
+passed. The same request by magnet link alone never got the file list, so the
+daemon now gives up on a magnet after 3 minutes and `request` warns when there
+is no `.torrent`.
+
+Linux (2026-12-13, Ubuntu 24.04 in the LXD sandbox): all tests passed, and the
+same model installed through the daemon into an empty store, approved at the
+terminal over SSH.
+
 - [ ] Long-running service: job queue for installs, state directory, the
       store, seeding, and the gRPC API (D6).
 - [ ] Two modes (D1). Standard: a systemd user unit and a launchd
@@ -159,11 +180,14 @@ These block the work streams below. Each needs a short write-up in
 - [ ] Jobs survive restarts: resume downloads from quarantine, re-verify
       before promoting.
 - [ ] Audit log: every MCP and CLI call with the caller's name and
-      process, appended locally (design rule 6). Rate limits per caller.
+      process, appended locally (design rule 7). Rate limits per caller.
 
 ### 2. Approval and policy
 
-- [ ] Spike: macOS Authorization Services approval the daemon can verify.
+- [x] Spike: macOS Authorization Services approval the daemon can verify.
+      Done 2026-12-13, it works, with Touch ID: see
+      [spikes/macos-authz](../spikes/macos-authz/README.md). The daemon
+      needs cgo on macOS, so releases need a macOS builder.
 - [ ] Approval prompt per platform (D2). Shows name, tier, signer or
       witness, trust path, upstream commit, size, license, and for
       mirror-attested models what the witness did and did not check.
@@ -203,8 +227,11 @@ These block the work streams below. Each needs a short write-up in
 
 ### 5. MCP tools
 
-- [ ] `install_model` (returns a job ID; the approval happens outside),
-      `install_status`, `remove_model`, plus the search tools above.
+- [x] `install_model` (returns a job ID; the approval happens outside) and
+      `install_status`, as daemon clients. Until search exists,
+      `install_model` takes the path of a signed manifest and optionally its
+      `.torrent`, not a model ID. No `dry_run` yet.
+- [ ] `remove_model`, plus the search tools above.
 - [ ] `get_model_path` adds suggested settings for llama.cpp, vLLM and
       Ollama.
 - [ ] Contract tests: every tool's output schema, no free text, tier on
@@ -273,8 +300,8 @@ These block the work streams below. Each needs a short write-up in
 
 ## Suggested order
 
-1. **Decisions** are all made (D1–D6). First, spike the macOS
-   Authorization Services approval (D2), since the safety core depends on it.
+1. **Decisions** are all made (D1–D6), and the macOS approval spike (D2)
+   passed.
 2. **Daemon, approval and policy** (streams 1–2). This is the safety core;
    build it before anything that lets an agent ask for an install.
 3. **Trust list** (3), then **search and MCP tools** (4–5): the first

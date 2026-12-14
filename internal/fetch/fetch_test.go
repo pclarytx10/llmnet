@@ -160,3 +160,11 @@ func TestTorrentFileFromLocalSeeder(t *testing.T) {
 		t.Fatalf("mismatch: %+v vs %+v", got, want)
 	}
 }
+
+func TestMagnetWithNoPeersGivesUp(t *testing.T) {
+	_, err := Magnet(context.Background(), "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+		Options{Quarantine: t.TempDir(), Offline: true, MetadataTimeout: 100 * time.Millisecond})
+	if err == nil || !strings.Contains(err.Error(), "file list") {
+		t.Fatalf("err = %v", err)
+	}
+}

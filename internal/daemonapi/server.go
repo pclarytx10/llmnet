@@ -1,0 +1,288 @@
+// Package daemonapi serves the daemon core over gRPC on a Unix socket, and
+// connects clients to it. This is standard mode: the daemon runs as the user
+// and only that user can connect.
+package daemonapi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"os"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/peer"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/pclarytx10/llmnet/internal/daemon"
+	pb "github.com/pclarytx10/llmnet/internal/daemonpb"
+	"github.com/pclarytx10/llmnet/internal/store"
+)
+
+// A manifest and a .torrent, each at the core's 16 MiB limit, plus framing.
+const maxMessage = 33 << 20
+
+// Serve runs the daemon on socket until ctx ends.
+func Serve(ctx context.Context, socket string, o daemon.Options) error {
+	// Two daemons on one state directory would both run its jobs.
+	unlock, err := lock(o.StateDir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	l, err := listen(socket)
+	if err != nil {
+		return err
+	}
+	m, err := daemon.Open(o)
+	if err != nil {
+		l.Close()
+		return err
+	}
+	defer m.Close()
+
+	s := grpc.NewServer(grpc.Creds(peerCreds{insecure.NewCredentials()}), grpc.MaxRecvMsgSize(maxMessage))
+	pb.RegisterDaemonServer(s, &server{m: m})
+	stop := context.AfterFunc(ctx, s.Stop)
+	defer stop()
+	log.Printf("listening on %s", socket)
+	log.Print("standard mode: approvals hold against agents limited to MCP, not against an agent with a shell running as you")
+	if err := s.Serve(l); err != nil && ctx.Err() == nil {
+		return err
+	}
+	return nil
+}
+
+func lock(dir string) (func(), error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		return nil, fmt.Errorf("another daemon is using %s", dir)
+	}
+	return func() { f.Close() }, nil
+}
+
+// listen makes the socket in a directory only this user can reach.
+func listen(socket string) (net.Listener, error) {
+	dir := filepath.Dir(socket)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	st, err := os.Lstat(dir)
+	if err != nil {
+		return nil, err
+	}
+	sys, ok := st.Sys().(*syscall.Stat_t)
+	if !st.IsDir() || !ok || int(sys.Uid) != os.Getuid() {
+		return nil, fmt.Errorf("%s must be a directory you own", dir)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return nil, err
+	}
+	// A socket left by a daemon that stopped is removed; a live one is not.
+	if c, err := net.DialTimeout("unix", socket, time.Second); err == nil {
+		c.Close()
+		return nil, fmt.Errorf("a daemon is already listening on %s", socket)
+	}
+	if st, err := os.Lstat(socket); err == nil {
+		if st.Mode()&os.ModeSocket == 0 {
+			return nil, fmt.Errorf("%s exists and is not a socket", socket)
+		}
+		if err := os.Remove(socket); err != nil {
+			return nil, err
+		}
+	}
+	l, err := net.Listen("unix", socket)
+	if err != nil {
+		return nil, fmt.Errorf("listen on %s (Unix socket paths are limited to about 100 characters): %w", socket, err)
+	}
+	if err := os.Chmod(socket, 0o600); err != nil {
+		l.Close()
+		return nil, err
+	}
+	return l, nil
+}
+
+// peerCreds refuses other users and records who connected. Its only job
+// besides that is the audit log: nothing is allowed because of who asks.
+type peerCreds struct {
+	credentials.TransportCredentials
+}
+
+type peerInfo struct {
+	credentials.CommonAuthInfo
+	caller daemon.Caller
+}
+
+func (peerInfo) AuthType() string { return "peercred" }
+
+func (peerCreds) ServerHandshake(c net.Conn) (net.Conn, credentials.AuthInfo, error) {
+	u, ok := c.(*net.UnixConn)
+	if !ok {
+		return nil, nil, errors.New("not a Unix socket")
+	}
+	raw, err := u.SyscallConn()
+	if err != nil {
+		return nil, nil, err
+	}
+	var info peerInfo
+	var perr error
+	if err := raw.Control(func(fd uintptr) {
+		info.caller.UID, info.caller.Process, perr = peerIDs(int(fd))
+	}); err != nil {
+		return nil, nil, err
+	}
+	if perr != nil {
+		return nil, nil, perr
+	}
+	if info.caller.UID != os.Getuid() {
+		return nil, nil, fmt.Errorf("refusing uid %d", info.caller.UID)
+	}
+	return c, info, nil
+}
+
+func (p peerCreds) Clone() credentials.TransportCredentials { return p }
+
+func caller(ctx context.Context) daemon.Caller {
+	if p, ok := peer.FromContext(ctx); ok {
+		if i, ok := p.AuthInfo.(peerInfo); ok {
+			return i.caller
+		}
+	}
+	return daemon.Caller{UID: -1}
+}
+
+type server struct {
+	pb.UnimplementedDaemonServer
+	m *daemon.Manager
+}
+
+func (s *server) RequestInstall(ctx context.Context, r *pb.RequestInstallRequest) (*pb.Job, error) {
+	j, err := s.m.Submit(daemon.Request{Manifest: r.Manifest, Torrent: r.Torrent}, caller(ctx))
+	if err != nil {
+		return nil, apiError(err, codes.InvalidArgument)
+	}
+	if j.State == daemon.StatePending {
+		log.Printf("install request %s for %s is waiting: run `llmnet approve %s`", j.Code, j.Name, j.ID)
+	}
+	return toProto(j), nil
+}
+
+func (s *server) GetJob(_ context.Context, r *pb.GetJobRequest) (*pb.Job, error) {
+	j, err := s.m.Get(r.JobId)
+	if err != nil {
+		return nil, apiError(err, codes.Internal)
+	}
+	return toProto(j), nil
+}
+
+func (s *server) ListJobs(context.Context, *pb.ListJobsRequest) (*pb.ListJobsResponse, error) {
+	out := &pb.ListJobsResponse{}
+	for _, j := range s.m.List() {
+		out.Jobs = append(out.Jobs, toProto(j))
+	}
+	return out, nil
+}
+
+func (s *server) InstallStatus(r *pb.GetJobRequest, stream grpc.ServerStreamingServer[pb.Job]) error {
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	var last *pb.Job
+	for {
+		j, err := s.m.Get(r.JobId)
+		if err != nil {
+			return apiError(err, codes.Internal)
+		}
+		if now := toProto(j); !proto.Equal(now, last) {
+			if err := stream.Send(now); err != nil {
+				return err
+			}
+			last = now
+		}
+		if Finished(last.State) {
+			return nil
+		}
+		select {
+		case <-tick.C:
+		case <-stream.Context().Done():
+			return stream.Context().Err()
+		}
+	}
+}
+
+func (s *server) Approve(ctx context.Context, r *pb.ApproveRequest) (*pb.Job, error) {
+	j, err := s.m.Approve(r.JobId, r.ModelId, caller(ctx))
+	if err != nil {
+		return nil, apiError(err, codes.Internal)
+	}
+	log.Printf("request %s approved", j.Code)
+	return toProto(j), nil
+}
+
+func (s *server) Deny(ctx context.Context, r *pb.DenyRequest) (*pb.Job, error) {
+	j, err := s.m.Deny(r.JobId, caller(ctx))
+	if err != nil {
+		return nil, apiError(err, codes.Internal)
+	}
+	log.Printf("request %s denied", j.Code)
+	return toProto(j), nil
+}
+
+func apiError(err error, otherwise codes.Code) error {
+	code := otherwise
+	switch {
+	case errors.Is(err, daemon.ErrNotFound):
+		code = codes.NotFound
+	case errors.Is(err, daemon.ErrNotPending), errors.Is(err, daemon.ErrMismatch):
+		code = codes.FailedPrecondition
+	case errors.Is(err, daemon.ErrBusy):
+		code = codes.ResourceExhausted
+	case errors.Is(err, store.ErrAlreadyInstalled):
+		code = codes.AlreadyExists
+	}
+	return status.Error(code, err.Error())
+}
+
+var states = map[daemon.State]pb.Job_State{
+	daemon.StatePending:     pb.Job_STATE_PENDING_APPROVAL,
+	daemon.StateDownloading: pb.Job_STATE_DOWNLOADING,
+	daemon.StateInstalling:  pb.Job_STATE_INSTALLING,
+	daemon.StateInstalled:   pb.Job_STATE_INSTALLED,
+	daemon.StateFailed:      pb.Job_STATE_FAILED,
+	daemon.StateDenied:      pb.Job_STATE_DENIED,
+	daemon.StateExpired:     pb.Job_STATE_EXPIRED,
+}
+
+// Finished reports whether a job will not change again.
+func Finished(s pb.Job_State) bool {
+	switch s {
+	case pb.Job_STATE_INSTALLED, pb.Job_STATE_FAILED, pb.Job_STATE_DENIED, pb.Job_STATE_EXPIRED:
+		return true
+	}
+	return false
+}
+
+func toProto(j daemon.Job) *pb.Job {
+	return &pb.Job{
+		Id: j.ID, Code: j.Code, State: states[j.State], ModelId: j.ModelID, Name: j.Name,
+		Tier: j.Tier, Signer: j.Signer, Upstream: j.Upstream, License: j.License,
+		SizeBytes: j.SizeBytes, FileCount: int32(j.FileCount),
+		Created: timestamppb.New(j.Created), Expires: timestamppb.New(j.Expires),
+		DoneBytes: j.Done, TotalBytes: j.Total, Path: j.Path, Error: j.Error,
+	}
+}

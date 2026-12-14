@@ -1,0 +1,77 @@
+// The API between llmnetd and its clients (the CLI and the MCP server).
+//
+// Every caller is treated as possibly an agent. Approve and Deny are for the
+// CLI only: the MCP server must never expose them.
+syntax = "proto3";
+
+package llmnet.daemon.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/pclarytx10/llmnet/internal/daemonpb";
+
+service Daemon {
+  // RequestInstall records a request that waits for a person's approval.
+  rpc RequestInstall(RequestInstallRequest) returns (Job);
+  rpc GetJob(GetJobRequest) returns (Job);
+  rpc ListJobs(ListJobsRequest) returns (ListJobsResponse);
+  // InstallStatus sends the job now and on each change, and ends once the job
+  // is finished.
+  rpc InstallStatus(GetJobRequest) returns (stream Job);
+  rpc Approve(ApproveRequest) returns (Job);
+  rpc Deny(DenyRequest) returns (Job);
+}
+
+message RequestInstallRequest {
+  bytes manifest = 1; // OpenFace manifest JSON
+  bytes torrent = 2; // optional .torrent matching the manifest
+}
+
+message GetJobRequest {
+  string job_id = 1;
+}
+
+message ListJobsRequest {}
+
+message ListJobsResponse {
+  repeated Job jobs = 1;
+}
+
+message ApproveRequest {
+  string job_id = 1;
+  string model_id = 2; // the model the person was shown
+}
+
+message DenyRequest {
+  string job_id = 1;
+}
+
+message Job {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STATE_PENDING_APPROVAL = 1;
+    STATE_DOWNLOADING = 2;
+    STATE_INSTALLING = 3;
+    STATE_INSTALLED = 4;
+    STATE_FAILED = 5;
+    STATE_DENIED = 6;
+    STATE_EXPIRED = 7;
+  }
+  string id = 1;
+  string code = 2;
+  State state = 3;
+  string model_id = 4;
+  string name = 5;
+  string tier = 6;
+  string signer = 7;
+  string upstream = 8;
+  string license = 9;
+  int64 size_bytes = 10;
+  int32 file_count = 11;
+  google.protobuf.Timestamp created = 12;
+  google.protobuf.Timestamp expires = 13;
+  int64 done_bytes = 14;
+  int64 total_bytes = 15;
+  string path = 16;
+  string error = 17;
+}

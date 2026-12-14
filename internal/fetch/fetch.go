@@ -32,6 +32,10 @@ type Options struct {
 	Poll       time.Duration // progress interval; default 1s
 	Peers      []string      // extra peers to dial directly, "host:port"
 	Offline    bool          // no DHT or trackers; only Peers (used by tests and LANs)
+	MaxBytes   int64         // if set, refuse a torrent larger than this before downloading
+	// MetadataTimeout, if set, gives up on a magnet link when no peer has
+	// sent the file list in this long.
+	MetadataTimeout time.Duration
 }
 
 // Result describes a finished download.
@@ -154,13 +158,22 @@ func run(ctx context.Context, opts Options, add func(*torrent.Client) (*torrent.
 		peers = append(peers, torrent.PeerInfo{Addr: addr, Source: torrent.PeerSourceDirect})
 	}
 	t.AddPeers(peers)
+	var noMetadata <-chan time.Time // nil: wait as long as ctx does
+	if opts.MetadataTimeout > 0 {
+		noMetadata = time.After(opts.MetadataTimeout)
+	}
 	select {
 	case <-t.GotInfo():
+	case <-noMetadata:
+		return nil, fmt.Errorf("no peer sent the file list within %s; a magnet link doesn't carry it, so web seeds can't be used without the .torrent file", opts.MetadataTimeout)
 	case <-ctx.Done():
 		return nil, fmt.Errorf("waiting for metadata: %w", ctx.Err())
 	}
-	t.DownloadAll()
 	total := t.Length()
+	if opts.MaxBytes > 0 && total > opts.MaxBytes {
+		return nil, fmt.Errorf("torrent holds %d bytes, more than the %d expected", total, opts.MaxBytes)
+	}
+	t.DownloadAll()
 	tick := time.NewTicker(poll)
 	defer tick.Stop()
 	for {

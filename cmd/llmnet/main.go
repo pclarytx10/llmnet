@@ -34,6 +34,11 @@ Usage:
   llmnet verify --bundle model.sig --identity ID --issuer URL [--trusted-root root.json] <dir>
   llmnet install (--openface-manifest m.json | --bundle model.sig (--key key.pub | --identity ID --issuer URL)) [--yes] <quarantine-dir>
   llmnet attest (--openface-manifest m.json | --bundle model.sig (--key key.pub | --identity ID --issuer URL))
+  llmnet daemon        run the daemon (standard mode)
+  llmnet request --openface-manifest m.json [--torrent m.torrent]   ask the daemon to install
+  llmnet approve <job-id> | deny <job-id>
+  llmnet jobs
+  llmnet status [--wait] <job-id>
   llmnet list
   llmnet path [--verify] <model-id>
   llmnet fetch [--quarantine DIR] [--timeout 30m] [--no-netcheck] <magnet | file.torrent>
@@ -62,6 +67,18 @@ func main() {
 		err = cmdInstall(os.Args[2:])
 	case "attest":
 		err = cmdAttest(os.Args[2:])
+	case "daemon":
+		err = cmdDaemon(ctx)
+	case "request":
+		err = cmdRequest(ctx, os.Args[2:])
+	case "approve":
+		err = cmdApprove(ctx, os.Args[2:])
+	case "deny":
+		err = cmdDeny(ctx, os.Args[2:])
+	case "jobs":
+		err = cmdJobs(ctx)
+	case "status":
+		err = cmdStatus(ctx, os.Args[2:])
 	case "list":
 		err = cmdList()
 	case "path":
@@ -318,7 +335,7 @@ func cmdInstall(args []string) error {
 		fmt.Fprintln(os.Stderr, "  note:     a witness checked these files match the upstream commit; the publisher did not sign them")
 	}
 	if !*yes && !confirm("Install? [y/N] ") {
-		return fmt.Errorf("not installed: not confirmed")
+		return fmt.Errorf("not installed: not confirmed (use --yes only if a person approved this)")
 	}
 
 	s, err := openStore()
@@ -351,7 +368,7 @@ func cmdInstall(args []string) error {
 func confirm(prompt string) bool {
 	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "no terminal to ask for confirmation; rerun with --yes if a person approved this")
+		fmt.Fprintln(os.Stderr, "no terminal to ask for confirmation")
 		return false
 	}
 	defer tty.Close()
