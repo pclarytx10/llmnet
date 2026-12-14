@@ -172,10 +172,7 @@ func TestReceiptMustMatchFiles(t *testing.T) {
 }
 
 func TestGGUFAccepted(t *testing.T) {
-	g := []byte("GGUF")
-	g = binary.LittleEndian.AppendUint32(g, 3)
-	g = binary.LittleEndian.AppendUint64(g, 1)
-	g = binary.LittleEndian.AppendUint64(g, 2)
+	g := goodGGUF()
 	s := openStore(t)
 	q, r := quarantine(t, map[string][]byte{"model.gguf": g})
 	if _, err := s.Install(q, r); err != nil {

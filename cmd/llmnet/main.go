@@ -20,6 +20,7 @@ import (
 	"github.com/pclarytx10/llmnet/internal/netcheck"
 	"github.com/pclarytx10/llmnet/internal/oms"
 	"github.com/pclarytx10/llmnet/internal/openface"
+	"github.com/pclarytx10/llmnet/internal/sandbox"
 	"github.com/pclarytx10/llmnet/internal/store"
 )
 
@@ -53,6 +54,11 @@ Usage:
 `
 
 func main() {
+	// The parser child: confine, check one file from stdin, exit.
+	if len(os.Args) == 3 && os.Args[1] == sandbox.Arg {
+		os.Exit(sandbox.Child(os.Args[2]))
+	}
+	store.Parse = sandbox.Check
 	startMemProfile()
 	if len(os.Args) < 2 {
 		fmt.Fprint(os.Stderr, usage)
