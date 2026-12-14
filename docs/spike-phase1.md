@@ -153,10 +153,11 @@ It accepts only OpenFace manifests signed by its own witness keys, and takes
 web seeds and trackers from the signed manifest, not from the caller. The gRPC
 API (`proto/llmnet/daemon/v1`, standard-mode socket, peer credentials) and the
 `daemon`, `request`, `approve`, `deny`, `jobs` and `status` commands work.
-The MCP server's `install_model` and `install_status`
-are clients of the same API. Still to do: the desktop notification, service files,
-higher-security mode and per-caller limits (today there is one limit of 5
-waiting requests), and a way to cancel a download once approved.
+The MCP server's `search_models`, `install_model` and `install_status` use the
+same pieces. `cancel`, service files, `llmnet setup` and higher-security mode
+followed. Still to do: the desktop notification, polkit and Authorization
+Services prompts, migration between modes, and per-caller limits (today there
+is one limit of 5 waiting requests).
 
 First live run (2026-12-13, macOS, Qwen2.5-0.5B from its OpenFace `.torrent`):
 request, approve at the terminal, installed in under 10 s, and `path --verify`
@@ -170,10 +171,10 @@ terminal over SSH.
 
 - [ ] Long-running service: job queue for installs, state directory, the
       store, seeding, and the gRPC API (D6).
-- [ ] Two modes (D1). Standard: a systemd user unit and a launchd
-      LaunchAgent, state under the user's home. Higher security: `llmnet
-      setup --system` creates the `llmnet` user, a system unit or
-      LaunchDaemon, and root-owned config and state directories.
+- [ ] Two modes (D1). Built: `llmnet setup` writes a launchd agent or systemd
+      user unit; `llmnet setup --system` prints a root script for the
+      `llmnet` user, a system service and `sudo llmnet approve`. Not yet run
+      on either platform.
 - [ ] Migration from standard to higher security, re-verifying every model.
 - [ ] CLI and MCP server become thin clients of the daemon. `llmnet
       install` without a daemon stays available for tests and scripts.
@@ -191,47 +192,48 @@ terminal over SSH.
 - [ ] Approval prompt per platform (D2). Shows name, tier, signer or
       witness, trust path, upstream commit, size, license, and for
       mirror-attested models what the witness did and did not check.
-- [ ] Approvals expire, are bound to one model ID and one job, and are
+- [x] Approvals expire, are bound to one model ID and one job, and are
       logged.
-- [ ] Policy file, at `~/.config/llmnet/policy.toml` in standard mode and
-      `/etc/llmnet/policy.toml` (owned by the `llmnet` user) in higher
-      security mode:
-      minimum tier per caller (agents default `publisher_signed`), size
-      limit, license allowlist, auto-install rules, `warn` mode for people.
+- [ ] Policy file. Built: minimum tier, size limit and license allowlist in
+      `~/.config/llmnet/policy.toml` (`/etc/llmnet` in higher security), read
+      at request, approval and download. One minimum tier applies to every
+      caller, since the daemon can't tell agents from people (D6). No `warn`
+      mode or auto-install rules: nothing the daemon installs is
+      publisher-signed yet.
 - [ ] `remove_model` also needs approval.
 
 ### 3. Trust list
 
-- [ ] Format and signature (D4), with a schema and test vectors.
-- [ ] A static default list embedded in the binary and also fetched and
-      verified, with a version number that only goes up.
-- [ ] First contents: upstream labs' keyless identities where they exist,
-      OpenFace's witness keys, and the license allowlist (only licenses
-      that allow redistribution).
-- [ ] `llmnet trust` commands to show, add and remove lists; agents can't
-      change trust over MCP.
+- [ ] Format and signature (D4), with a schema and test vectors. Needs the
+      `llmnet-trust` repository and the offline key.
+- [ ] A static default list. Built: OpenFace's witness keys and the allowed
+      licenses, embedded in the binary. Not yet: fetching a signed, versioned
+      update.
+- [ ] First contents: upstream labs' keyless identities where they exist.
+- [x] `llmnet trust` shows the list, adds or removes witnesses and blocks
+      models; agents can't change trust over MCP.
 
 ### 4. Search, inspect and fit
 
-- [ ] Catalog client (D5) with caching and the network check built in.
-- [ ] `search_models`: filters from the design (architecture, max
-      parameters, max size, format, quantization, license, task,
-      `min_tier`). Models with pickle or code files are hidden unless
-      asked for, and flagged.
+- [x] Catalog client (D5): the whole catalog is cached for an hour and
+      searched locally; a blocked host is reported.
+- [ ] `search_models`. Built: words, format, license, size; only installable
+      models with a trusted signature unless asked. Not yet: architecture,
+      parameters, quantization, task and `min_tier` filters.
 - [ ] `inspect_model`: signed fields only, trust path, source health
       (seeders, web seeds), estimated download time.
 - [ ] `check_fit`: local VRAM/RAM/disk against the model's size and
       quantization.
-- [ ] Untrusted text is length-limited, stripped of control characters and
-      marked `untrusted_text` in the schema (design rule 2). Fuzz it.
+- [ ] Untrusted text. Search returns only fields limited to the characters
+      repo names use, and never summaries or tags; fuzzed.
 
 ### 5. MCP tools
 
 - [x] `install_model` (returns a job ID; the approval happens outside) and
-      `install_status`, as daemon clients. Until search exists,
-      `install_model` takes the path of a signed manifest and optionally its
-      `.torrent`, not a model ID. No `dry_run` yet.
-- [ ] `remove_model`, plus the search tools above.
+      `install_status`, as daemon clients. `install_model` takes a model ID or
+      name from search, or a manifest path. No `dry_run` yet.
+- [x] `search_models`.
+- [ ] `remove_model`, `inspect_model` and `check_fit`.
 - [ ] `get_model_path` adds suggested settings for llama.cpp, vLLM and
       Ollama.
 - [ ] Contract tests: every tool's output schema, no free text, tier on
@@ -241,15 +243,15 @@ terminal over SSH.
 
 ### 6. Install pipeline hardening
 
-- [ ] Parser sandbox: header and JSON checks run in a separate process
-      with no network, seccomp and Landlock on Linux, `sandbox-exec` on
-      macOS.
-- [ ] Full checks from the design: safetensors offsets in bounds and not
-      overlapping; GGUF version, bounded metadata counts and string
-      lengths, tensor offsets; config and tokenizer JSON schemas; chat
-      templates parsed, never rendered.
-- [ ] Go fuzz targets for every parser and for manifest, bundle and
-      trust-list parsing, run in CI.
+- [x] Parser sandbox: weight and JSON checks run in a separate process with no
+      network or file access, seccomp on Linux, `sandbox-exec` on macOS. The
+      Linux filter has not been run yet.
+- [ ] Full checks. Built: safetensors tensors cover the data exactly and match
+      their shapes; GGUF header walked with bounds; JSON must be valid. Not
+      yet: config and tokenizer schemas, chat template parsing, GGUF tensor
+      sizes.
+- [x] Go fuzz targets for the weight, manifest, bundle, policy and catalog
+      parsers, run briefly in CI.
 - [ ] Store: reflink or hard link from quarantine where the filesystem
       allows, dedupe whole files across models.
 

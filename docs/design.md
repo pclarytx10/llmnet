@@ -416,7 +416,7 @@ A *model ID* is the SHA-256 of a model's canonical file list (see Model manifest
 | `remove_model` | model ID | Confirmation | Deletes after the user confirms |
 | `check_network` | optional host list | Per host: `ok`, `block_page`, `tls_intercepted`, `dns_blocked` or `unreachable`, with advice for the user | None |
 
-Until search exists, `install_model` takes the path of a signed manifest, and optionally its `.torrent`, instead of a model ID.
+`install_model` also takes a repo name, or the path of a signed manifest with its `.torrent`.
 
 ### Agent-safety rules
 
