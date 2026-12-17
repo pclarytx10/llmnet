@@ -41,6 +41,7 @@ type env struct {
 	files   map[string][]byte
 	fetches atomic.Int32
 	now     time.Time
+	current atomic.Pointer[trust.Rules] // for tests that change the rules
 }
 
 // safetensors is a minimal valid file.

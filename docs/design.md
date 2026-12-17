@@ -266,6 +266,8 @@ A mirror-attested model should not rest on one party. In three steps:
 
 ### Trust lists
 
+An organization's list of approved models is built and separate from these: see [the registry](registry.md).
+
 - A trust list is a signed document listing publisher keys, with optional notes such as "official upstream" or "community quantizer". It can also list specific manifests to block.
 - Users subscribe to one or more lists. The client ships with a default list kept by project maintainers. It covers upstream labs with verified bindings and a few well-known quantizers.
 - Install policies set a minimum trust tier: `publisher_signed`, `mirror_attested` (the default for agents, with a person's approval every time), or `any` (humans only). Automatic installs, which skip the prompt, always need `publisher_signed`.

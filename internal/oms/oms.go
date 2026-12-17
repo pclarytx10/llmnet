@@ -130,6 +130,16 @@ func verifySig(pub crypto.PublicKey, msg, sig []byte) bool {
 // the signed statement. Nothing in the statement may be trusted unless this
 // returns no error.
 func VerifyWithKey(bundleJSON []byte, pub crypto.PublicKey) (*Statement, error) {
+	payload, err := VerifyEnvelope(bundleJSON, pub)
+	if err != nil {
+		return nil, err
+	}
+	return parseStatement(payload)
+}
+
+// VerifyEnvelope checks the bundle's DSSE signature against pub and returns
+// the signed in-toto payload. The caller must check its predicate type.
+func VerifyEnvelope(bundleJSON []byte, pub crypto.PublicKey) ([]byte, error) {
 	var b Bundle
 	if err := json.Unmarshal(bundleJSON, &b); err != nil {
 		return nil, fmt.Errorf("parse bundle: %w", err)
@@ -158,7 +168,7 @@ func VerifyWithKey(bundleJSON []byte, pub crypto.PublicKey) (*Statement, error) 
 	if !verifySig(pub, PAE(env.PayloadType, payload), sig) {
 		return nil, errors.New("signature does not verify")
 	}
-	return parseStatement(payload)
+	return payload, nil
 }
 
 // parseStatement decodes a signed in-toto payload and checks that it is an
